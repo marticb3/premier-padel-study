@@ -1,0 +1,16 @@
+{
+  "name": "Star Point Tour · Teoria de l'Entrenament III",
+  "short_name": "Star Point",
+  "description": "Joc d'estudi en format de circuit de pàdel.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050b1a",
+  "theme_color": "#050b1a",
+  "lang": "ca",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
