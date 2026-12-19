@@ -967,7 +967,7 @@ function newsScreen(tab = "news") {
   const body = $("#nBody", n);
   if (tab === "news") {
     const list = S.news || [];
-    if (!list.length) { body.innerHTML = `<div class="card"><p>Encara no hi ha notícies. Juga o simula el primer torneig i la premsa començarà a parlar del circuit… i de tu. 🗞️</p></div>`; return; }
+    if (!list.length) { body.innerHTML = `<div class="card"><p>Encara no hi ha notícies. Juga o simula un torneig i la premsa començarà a parlar del circuit… i de tu. 🗞️</p></div>`; return; }
     body.innerHTML = `<p class="note" style="margin:0 0 10px">Premsa fictícia del circuit Star Point: notícies generades pel que passa al joc.</p>` + list.map((nw, i) => {
       const o = OUT[nw.outlet] || OUT.tv;
       return i === 0 ? `<button class="ncard lead" data-i="${i}">${heroHTML(nw, true)}<div class="nc-b">${nw.hype ? `<div class="nc-hype">${esc(nw.hype)}</div>` : ""}<h3>${esc(nw.title)}</h3><p>${esc(nw.sub || "")}</p><span class="nc-meta" style="color:${o.color}">${esc(o.name)} · Temp. ${nw.season}</span></div></button>`
@@ -975,10 +975,10 @@ function newsScreen(tab = "news") {
     }).join("");
     $$(".ncard", body).forEach(b => b.onclick = () => articleScreen(list[+b.dataset.i]));
   } else {
-    if (!inbox.length) { body.innerHTML = `<div class="card"><p>Cap missatge. Quan algun jugador et vulgui de company, o algú intenti endur-se el teu, t'escriurà aquí.</p></div>`; return; }
+    if (!inbox.length) { body.innerHTML = `<div class="card"><p>Cap missatge. Després de cada torneig que juguis, algun jugador et pot proposar fer parella o intentar endur-se el teu company: t'escriurà aquí.</p></div>`; return; }
     body.innerHTML = inbox.map(it => {
       const p = E.player(it.from); const last = it.msgs[it.msgs.length - 1];
-      const st = it.state === "pending" ? `<span class="pill ${it.kind === "steal" ? "lock" : "P1"}">${it.kind === "steal" ? "Urgent" : "Proposta"}</span>` : `<span class="pill">${{ accepted: "Acceptada", rejected: "Rebutjada", expired: "Caducada", left: "Ha marxat", stayed: "Es queda" }[it.state] || ""}</span>`;
+      const st = it.state === "pending" ? `<span class="pill ${it.kind === "steal" ? "lock" : "P1"}">${it.kind === "steal" ? "Urgent" : "Proposta"}</span>` : `<span class="pill">${{ accepted: "Acceptada", rejected: "Rebutjada", expired: "Caducada", left: "Ha marxat", stayed: "Es queda", info: "El teu company" }[it.state] || ""}</span>`;
       return `<button class="urow inbox-row ${it.read ? "" : "unread"}" data-id="${it.id}">${avatar(it.from)}<div style="flex:1;min-width:0;text-align:left"><b>${esc(p.name)}</b> ${st}<div class="note ellip">${esc(last.me ? "Tu: " + last.text : last.text)}</div></div></button>`;
     }).join("");
     $$(".inbox-row", body).forEach(b => b.onclick = () => chatScreen(b.dataset.id));

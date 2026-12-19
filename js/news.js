@@ -1,6 +1,7 @@
 // Notícies del circuit Star Point. Diaris FICTICIS (inspirats en l'estil de la premsa esportiva),
 // generats a partir del que passa al joc: resultats, cròniques, rumors, fitxatges i mercat.
 import * as E from "./engine.js";
+import { PAIRS_2027 } from "./data/players.js";
 
 export const OUTLETS = {
   bandeja: { name: "DIARIO BANDEJA", short: "BANDEJA", color: "#d61f2c", ink: "#fff", lang: "es", style: "hype" },
@@ -39,8 +40,9 @@ function add(n) {
 
 export function flush() {
   const S = E.S; if (!S) return 0;
-  const evs = S.events || []; S.events = [];
   let n = 0;
+  if (!S.newsSeeded) { S.newsSeeded = true; n += seed(); }
+  const evs = S.events || []; S.events = [];
   for (const ev of evs) { try { n += handle(ev) || 0; } catch (e) { console.warn("news", e); } }
   // fites de rànquing de l'usuari
   const r = E.userPoints() ? E.playerRank(E.USER_ID) : null;
@@ -54,6 +56,40 @@ export function flush() {
     }
   }
   E.save();
+  return n;
+}
+
+// Notícies de pretemporada i missatge de benvinguda (perquè no estigui buit al començar)
+function seed() {
+  const S = E.S; let n = 0;
+  const has = (p) => E.player(p.d) && E.player(p.r);
+  const items = [];
+  const gb = PAIRS_2027.find(p => p.d === "coello");
+  if (gb && has(gb)) items.push({ outlet: "bandeja", kind: "preview", hype: "LOS GOLDEN BOYS NO PERDONAN 👑", title: `Coello y Tapia arrancan ${S.season} como los grandes favoritos`, sub: `Número 1 del ranking y con un objetivo claro: seguir dominando el circuito Star Point.`,
+    body: [`Arturo Coello y Agustín Tapia empiezan la temporada ${S.season} en lo más alto del ranking FIP.`, `Todas las parejas del circuito tienen el mismo objetivo: encontrar la manera de tumbarlos. Quien lo consiga, abrirá todas las portadas.`], ids: ["coello", "tapia"], tag: "PREVIA" });
+  for (const p of PAIRS_2027) {
+    if (!has(p) || p.status === "confirmada" && !p.note) continue;
+    if (p.d === "coello") continue;
+    const top = isTopPlayer(p.d) || isTopPlayer(p.r);
+    if (p.status === "confirmada") items.push({ outlet: top ? "bandeja" : "tv", kind: "official", hype: top ? pick(HYPE) : "OFICIAL ✅", title: `OFICIAL: ${full(p.d)} y ${full(p.r)} jugarán juntos en ${S.season}`, sub: p.note && !/Campions/.test(p.note) ? "Una de las parejas nuevas de la temporada." : "La pareja continúa.",
+      body: [`Ya es oficial: ${full(p.d)} y ${full(p.r)} formarán pareja en el circuito Star Point ${S.season}.`, `Su debut juntos será una de las grandes atracciones de los primeros torneos.`], ids: [p.d, p.r], tag: "OFICIAL" });
+    else if (p.status === "esperada") items.push({ outlet: top ? "volea" : pick(["smash", "vibora"]), kind: "rumor", hype: top ? pick(HYPE) : null, title: `${full(p.d)} y ${full(p.r)}, la pareja que todos esperan`, sub: `${p.note ? p.note.replace("Pendent d'anunci oficial", "Falta el anuncio oficial").replace("Anunciada per Arce", "El propio Arce lo ha dejado caer").replace("Retorn d'una parella coneguda", "Vuelve una pareja conocida") : "Falta el anuncio oficial"}.`,
+      body: [`Todo apunta a que ${full(p.d)} y ${full(p.r)} jugarán juntos esta temporada.`, `Si se confirma, será una de las parejas a seguir en los primeros torneos del calendario.`], ids: [p.d, p.r], tag: "RUMOR" });
+    else items.push({ outlet: "smash", kind: "rumor", title: `Se cocina la pareja ${pair(p)}`, sub: `${p.note ? p.note.replace("Continuïtat: ja jugaven junts el 2026", "Ya jugaron juntos en 2026").replace("Continuïtat 2026", "Ya jugaron juntos en 2026").replace("Historial: van jugar junts el 2025", "Ya fueron pareja en 2025").replace("Veterania (42) + jove promesa (23)", "Veteranía y juventud: 42 y 23 años").replace("Rànquing proper (22–23)", "Muy cerca en el ranking") : ""}.`,
+      body: [`Varias fuentes sitúan a ${full(p.d)} y ${full(p.r)} juntos para el inicio de temporada.`, `De momento no hay confirmación oficial.`], ids: [p.d, p.r], tag: "RUMOR" });
+  }
+  if (S.partner && !(S.events || []).some(e => e.type === "user_pair")) items.unshift({ outlet: "puntdor", kind: "official", title: `${full(E.USER_ID)} debuta al circuit Star Point amb ${full(S.partner)}`, sub: `Nova parella per a la temporada ${S.season}.`,
+    body: [`${full(E.USER_ID)} fa el salt al circuit professional i ho fa al costat de ${full(S.partner)}.`, `L'objectiu: sumar punts FIP als P2, desbloquejar els P1 i els Majors i, algun dia, plantar cara als Golden Boys.`], ids: [E.USER_ID, S.partner], tag: "OFICIAL" });
+  items.unshift({ outlet: "tv", kind: "season", hype: "ARRANCA LA TEMPORADA 🎾", title: `Todo listo para la temporada ${S.season} del circuito Star Point`, sub: `25 torneos, Majors, P1, P2 y las Finals como gran objetivo.`,
+    body: [`El circuito vuelve con nuevas parejas y muchas cuentas pendientes.`, `La Race arranca de cero: solo las 8 mejores parejas del año jugarán las Finals.`], ids: topIds(2), tag: "OFICIAL" });
+  for (const it of items.reverse()) { add(it); n++; }
+  if (S.partner) {
+    const pn = E.player(S.partner);
+    S.inbox = S.inbox || [];
+    S.inbox.unshift({ id: "w" + Date.now(), kind: "info", from: S.partner, state: "info", read: false,
+      msgs: [{ me: false, text: `Ei ${S.profile.nick || S.profile.name.split(" ")[0]}! Soc ${pn.name.split(" ")[0]}. Content de començar junts aquesta temporada! 🎾` },
+             { me: false, text: `Aquí rebràs els missatges del circuit: jugadors que et proposin fer parella i… algun que intenti endur-se'm 😅. Si passa, parla amb mi abans que decideixi!` }] });
+  }
   return n;
 }
 
