@@ -189,7 +189,7 @@ function onboarding() {
   };
 }
 // Retalla automàticament la foto de l'usuari si encara té fons (fins a 3 intents, un per obertura)
-let cutting = false;
+var cutting = false;
 function autoCut() {
   const pr = E.S.profile;
   if (cutting || !pr.photo || pr.photoCut || pr.cutOn === false || (pr.cutTries || 0) >= 3) return;
@@ -233,8 +233,10 @@ function renderChip() {
   $("#profileChip").innerHTML = `${avatar(E.USER_ID)}<div class="chip-txt"><b>${esc(S.profile.name)}</b><span>${pts > 0 ? "#" + rk + " FIP · " : "Sense rànquing · "}${E.fmt(pts)} pts</span><br><span class="v">◆ ${E.fmt(S.vibores)}</span> <span>· Nv ${E.level()}</span></div>`;
 }
 function goHub() {
-  clear(); hubVisible(true); setMode("hub"); showPlayers(false); renderChip(); music("hub"); News.flush(); updateBadge();
-  autoCut();
+  clear(); hubVisible(true); setMode("hub"); showPlayers(false); renderChip(); music("hub");
+  // res d'això no pot impedir que es mostri la pantalla inicial
+  try { News.flush(); updateBadge(); } catch (e) { console.warn("news", e); }
+  try { autoCut(); } catch (e) { console.warn("cut", e); }
   setTimeout(notifyPending, 900);
   const S = E.S;
   const cal = E.calendar();
@@ -247,7 +249,7 @@ function goHub() {
   const alertCard = steal ? `<button class="card alert-card" id="hubAlert"><span class="al-ico">🚨</span><span><b>${esc(E.player(steal.from).name)}</b> té una oferta de ${esc(E.player(steal.suitor).name)} i s'ho està pensant. Parla amb ell!</span></button>`
     : offers.length ? `<button class="card alert-card blue" id="hubAlert"><span class="al-ico">💬</span><span><b>${esc(E.player(offers[0].from).name)}</b>${offers.length > 1 ? ` i ${offers.length - 1} més` : ""} et proposa${offers.length > 1 ? "n" : ""} jugar junts.</span></button>`
     : !S.partner ? `<button class="card alert-card" id="hubAlert"><span class="al-ico">⚠️</span><span>Ara mateix no tens company. Tria'n un abans del proper torneig.</span></button>` : "";
-  News.flush();
+  try { News.flush(); } catch (e) { console.warn("news", e); }
   const lastNews = (S.news || [])[0];
   const newsCard = lastNews ? `<button class="card news-tick" id="hubNews"><span class="nt-k">📰 ÚLTIMA HORA · ${esc((News.OUTLETS[lastNews.outlet] || News.OUTLETS.tv).short)}</span><b>${esc(lastNews.title)}</b></button>` : "";
   hp.innerHTML = alertCard + newsCard + `
@@ -1114,7 +1116,7 @@ function chatScreen(id) {
   render();
 }
 // notificació tipus mòbil a dalt de la pantalla
-let pushQ = [], pushOn = false;
+var pushQ = [], pushOn = false;
 function notifyBanner(it) { pushQ.push(it); if (!pushOn) nextPush(); }
 function nextPush() {
   const it = pushQ.shift(); if (!it) { pushOn = false; return; } pushOn = true;
