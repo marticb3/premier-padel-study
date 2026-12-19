@@ -139,6 +139,20 @@ Quan fitxes un jugador, el seu company queda sol i es reorganitza en cascada:
 4. Màxim 3 «fitxatges» encadenats; després els que queden sols s'aparellen entre ells i, si en sobra un, aquell torneig no juga.
 5. El joc mostra cada moviment i el motiu.
 
+### 3.10 Notícies del circuit (📰 al menú lateral, al costat de Tornejos i Rànquing)
+- Pestanya **Notícies**: premsa del circuit Star Point generada pel que passa al joc. Mitjans **ficticis** inspirats en l'estil de la premsa esportiva: *Diario Bandeja* (sensacionalista), *Smash*, *Mundo Víbora* (seriosos), *El Punt d'Or* (local, en català, segueix l'usuari), *La Volea* (argentí) i *Star Point TV* (oficial). No s'usen noms de diaris reals perquè les notícies sobre jugadors reals són inventades i el repositori és públic.
+- Tipus: campions i subcampions de cada torneig (amb el resultat de la final), sorpreses (cau una de les 6 primeres parelles abans de semis), cròniques dels partits de l'usuari (resultat, % d'encert, Star Points), rumors de noves parelles, oficialitzacions i desmentits, fitxatges i robatoris de company, inici de temporada i fites de l'usuari al rànquing (top 100/50/25/10/5/1).
+- Les parelles del top 8 i els Golden Boys tenen titular amb **hype** (p. ex. «BOMBAZO EN EL PÁDEL MUNDIAL 💣🚨», «¡TERREMOTO EN EL CIRCUITO! 🌋», «LOS GOLDEN BOYS NO PERDONAN 👑»).
+- Imatges: retalls dels jugadors del zip de l'usuari damunt les fotos d'arena; la foto/avatar de l'usuari quan surt ell. No es descarreguen fotos de jugadors d'internet.
+- Es guarden les 140 últimes. El botó mostra el nombre de notícies i missatges pendents.
+
+### 3.11 Missatges i mercat amb l'usuari (pestanya Missatges)
+- Després de cada torneig hi ha rumors (0–2 nous; 62 % s'oficialitzen al torneig següent, la resta es desmenteixen) i, si l'usuari ha jugat:
+  - **Proposta de parella** (probabilitat 0,42 + reputació): un jugador del costat contrari t'escriu. Acceptar = jugar amb ell sense pagar el fitxatge (el teu company actual queda lliure i es recol·loca). Rebutjar = no passa res. Caduca al torneig següent.
+  - **Intent de robatori** (18 %, més si has caigut aviat): un jugador del teu mateix costat vol el teu company. El company t'escriu avisant-te. Pots fer servir **2 arguments** (som un equip / prima en Víbores / ambició / deixar-lo marxar) que modifiquen la probabilitat que marxi segons el vostre historial, la teva reputació i el teu nivell. Després ell decideix.
+- Si el company marxa, et quedes sense parella (avís al hub) i n'has de triar un abans del proper torneig. No et pots inscriure amb un robatori pendent.
+- Cada moviment genera la seva notícia (rumor → oficial / desmentit / «¡SE ROMPE! 💔»).
+
 ## 4. Dades reals utilitzades
 
 ### 4.1 Rànquing FIP masculí (14/12/2026)
@@ -176,7 +190,7 @@ Per actualitzar-lo: `js/data/calendar.js`.
 Onboarding (nom, sobrenom, nacionalitat, costat, foto) · Hub amb pista 3D · Globus de tornejos · Fitxa i cartell del torneig · Selecció de company · Mercat de parelles · Quadre oficial (estil burdeus) · Presentació F2F (FIP Head2Head) · Partit (vista zenital, marcador, pregunta) · Resultat · Celebració amb trofeu · Rànquing FIP / Race / Parelles · Perfil i estadístiques · Simulacre d'examen · Repàs d'errades · Opcions.
 
 ## 7. Àudio
-`assets/audio/anthem.mp3`: de fons al 32 % del volum configurat; com a **tema principal** (×2,6) a la presentació F2F i a la celebració. Els navegadors mòbils només deixen sonar àudio després del primer toc.
+`assets/audio/anthem.mp3` **només sona en dues pantalles**: a la pantalla inicial de l'usuari (hub, volum configurat ×1,1) i a la presentació dels jugadors abans de cada partit (F2F, tema principal ×2,6, comença al segon 6). A la resta de pantalles (partit, quadre, globus, rànquing, notícies, celebració…) l'himne s'apaga amb fos. Els navegadors mòbils només deixen sonar àudio després del primer toc.
 
 ## 8. Fitxers
 ```

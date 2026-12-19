@@ -44,6 +44,7 @@ export function newState(profile) {
     wrongQ: {}, // qid -> count (per repàs)
     seenQ: {},
     log: [], // historial de tornejos
+    events: [], news: [], inbox: [], rumors: [], newsSeen: 0, // notícies i mercat
     settings: { format: "expres", timer: 0, units: Object.keys(UNITS), music: true, vol: 0.35 },
   };
   // desbloqueja gratuïtament els jugadors fora del top 40
@@ -67,6 +68,7 @@ export function load() {
 function migrate() {
   S.settings = Object.assign({ format: "expres", timer: 0, units: Object.keys(UNITS), music: true, vol: 0.35 }, S.settings || {});
   S.stats.byUnit = S.stats.byUnit || {};
+  S.events = S.events || []; S.news = S.news || []; S.inbox = S.inbox || []; S.rumors = S.rumors || []; S.newsSeen = S.newsSeen || 0;
   if (S.qv !== QBANK_VERSION) { S.wrongQ = {}; S.seenQ = {}; S.qv = QBANK_VERSION; }
 }
 export function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { console.warn("No s'ha pogut desar", e); } }
@@ -178,8 +180,12 @@ export function setPartner(id) {
   const pr = pairOf(id);
   if (pr) { const other = pr.d === id ? pr.r : pr.d; S.pairs = S.pairs.filter(p => p !== pr); freed.push(other); log.push({ type: "break", who: other, from: id }); }
   S.partner = id;
-  // reparella els lliures en cascada
-  let singles = freed.filter(x => x && x !== id);
+  cascade(freed.filter(x => x && x !== id), log);
+  save();
+  return log;
+}
+// Reparella en cascada els jugadors que han quedat sols
+function cascade(singles, log) {
   let guard = 0, recruits = 0;
   while (singles.length && guard++ < 40) {
     singles.sort((a, b) => pts(b) - pts(a));
@@ -195,8 +201,6 @@ export function setPartner(id) {
     S.pairs.push(pair);
     log.push({ type: "pair", who: s, with: cand, reason });
   }
-  save();
-  return log;
 }
 function findPartnerFor(s, singles, onlySingles = false) {
   const me = PMAP[s];
@@ -390,6 +394,7 @@ export function simulateTournament(t) {
 // Punts per a la IA (rànquing «rodant» aproximat: decaïment 1/22 + punts guanyats)
 export function awardAI(t, dr) {
   const P = POINTS[t.cat];
+  const topBefore = S.pairs.slice().sort((a, b) => pairPoints(b) - pairPoints(a)).slice(0, 3).map(p => pairKey(p.d, p.r));
   const earned = {};
   const give = (e, key) => { if (!e) return; for (const id of [e.d, e.r]) if (id !== USER_ID) earned[id] = Math.max(earned[id] || 0, P[key] || 0); };
   for (const m of dr.previa) if (m.res && m.res.l) give(m.res.l, "Q");
@@ -407,6 +412,10 @@ export function awardAI(t, dr) {
     st.race += e;
   }
   computeBest();
+  // esdeveniment per a les notícies: campió, finalista, marcador i sorpreses dels favorits
+  const upsets = [];
+  dr.rounds.forEach((round, ri) => { const key = dr.roundKeys[ri]; for (const m of round) { if (!m.res?.l || !m.res.w) continue; const k = pairKey(m.res.l.d, m.res.l.r); const rank = topBefore.indexOf(k); if (rank >= 0 && ["R64", "R32", "R16", "QF"].includes(key)) upsets.push({ pair: { d: m.res.l.d, r: m.res.l.r }, by: { d: m.res.w.d, r: m.res.w.r }, round: key, score: m.res.score, rank: rank + 1 }); } });
+  if (champ) pushEvent({ type: "result", tid: t.id, name: t.name, city: t.city, cat: t.cat, champ: { d: champ.d, r: champ.r }, runner: fin.res.l ? { d: fin.res.l.d, r: fin.res.l.r } : null, score: fin.res.score, champTop: topBefore.indexOf(pairKey(champ.d, champ.r)) + 1, upsets, userIn: !!dr.field.concat(dr.qualified || []).find(e => e && e.user) });
   S.played[t.id + S.season] = S.played[t.id + S.season] || { champion: champ ? { d: champ.d, r: champ.r } : null, sim: true };
   if (champ && !S.played[t.id + S.season].champion) S.played[t.id + S.season].champion = { d: champ.d, r: champ.r };
   return champ;
@@ -415,7 +424,7 @@ export function awardAI(t, dr) {
 export function advanceTo(i) {
   const cal = calendar();
   const sims = [];
-  while (S.calIndex < i && S.calIndex < cal.length) { const t = cal[S.calIndex]; const dr = simulateTournament(t); sims.push({ t, champ: dr.rounds.at(-1)[0].res?.w }); S.calIndex++; }
+  while (S.calIndex < i && S.calIndex < cal.length) { const t = cal[S.calIndex]; const dr = simulateTournament(t); sims.push({ t, champ: dr.rounds.at(-1)[0].res?.w }); S.calIndex++; marketTick(false); }
   if (S.calIndex >= CAL_2027.length) newSeason();
   save();
   return sims;
@@ -424,12 +433,14 @@ export function finishTournament(t, dr, userResult) {
   awardAI(t, dr);
   S.played[t.id + S.season] = { champion: userResult.champion, user: userResult };
   S.calIndex = t.idx + 1;
+  marketTick(true, userResult);
   if (S.calIndex >= CAL_2027.length) newSeason();
   computeBest();
   save();
 }
 export function newSeason() {
   S.season += 1; S.calIndex = 0; S.race = 0;
+  pushEvent({ type: "season", season: S.season });
   for (const id in S.players) S.players[id].race = 0;
 }
 
@@ -558,3 +569,149 @@ export class Score {
     return ev;
   }
 }
+
+
+// ───────── mercat: rumors, fitxatges oficials, ofertes i «robatoris» de company ─────────
+let evId = 0;
+export function pushEvent(ev) { S.events = S.events || []; S.events.push({ ...ev, at: S.calIndex, season: S.season, id: Date.now() + "-" + (evId++) }); }
+function pairRankOf(p) { return S.pairs.slice().sort((a, b) => pairPoints(b) - pairPoints(a)).findIndex(x => x === p) + 1; }
+function sortedPairs() { return S.pairs.slice().sort((a, b) => pairPoints(b) - pairPoints(a)); }
+// Intercanvi entre dues parelles IA: (d1,r1)+(d2,r2) → (d1,r2)+(d2,r1)
+function aiSwap(a, b) {
+  const pa = S.pairs.find(p => p.d === a.d && p.r === a.r), pb = S.pairs.find(p => p.d === b.d && p.r === b.r);
+  if (!pa || !pb) return false;
+  const n1 = { d: pa.d, r: pb.r }, n2 = { d: pb.d, r: pa.r };
+  S.pairs = S.pairs.filter(p => p !== pa && p !== pb); S.pairs.push(n1, n2);
+  return [n1, n2];
+}
+export function marketTick(userPlayed, userResult) {
+  S.rumors = S.rumors || [];
+  // 1) els rumors antics es confirmen o es desmenteixen
+  const keep = [];
+  for (const r of S.rumors) {
+    if (S.calIndex - r.at < 1 && r.season === S.season) { keep.push(r); continue; }
+    const ok = Math.random() < 0.62;
+    const involvesUser = [r.a.d, r.a.r, r.b.d, r.b.r].includes(S.partner);
+    if (ok && !involvesUser) { const np = aiSwap(r.a, r.b); if (np) { pushEvent({ type: "official", pairs: np, top: r.top }); continue; } }
+    pushEvent({ type: "denied", pair: { d: r.a.d, r: r.b.r }, top: r.top });
+  }
+  S.rumors = keep;
+  // 2) rumors nous (de tant en tant afecten les parelles top)
+  const sp = sortedPairs();
+  const nNew = Math.random() < 0.7 ? (Math.random() < 0.25 ? 2 : 1) : 0;
+  for (let k = 0; k < nNew; k++) {
+    const top = Math.random() < 0.28;
+    const i = top ? Math.floor(Math.random() * 6) : 4 + Math.floor(Math.random() * 24);
+    const j = Math.min(sp.length - 1, i + 1 + Math.floor(Math.random() * 3));
+    const a = sp[i], b = sp[j]; if (!a || !b || a === b) continue;
+    if ([a.d, a.r, b.d, b.r].includes(S.partner)) continue;
+    if (S.rumors.some(r => [r.a.d, r.a.r, r.b.d, r.b.r].some(x => [a.d, a.r, b.d, b.r].includes(x)))) continue;
+    const r = { a: { d: a.d, r: a.r }, b: { d: b.d, r: b.r }, top: Math.min(i, j) < 6, at: S.calIndex, season: S.season };
+    S.rumors.push(r);
+    pushEvent({ type: "rumor", pair: { d: a.d, r: b.r }, other: { d: b.d, r: a.r }, from: [{ d: a.d, r: a.r }, { d: b.d, r: b.r }], top: r.top });
+  }
+  if (!userPlayed) { save(); return; }
+  // 3) ofertes de jugadors per jugar amb tu i intents de «robar-te» el company
+  S.inbox = S.inbox || [];
+  // les ofertes no contestades caduquen
+  for (const it of S.inbox) if (it.state === "pending" && it.kind === "offer" && S.calIndex - it.at >= 1) { it.state = "expired"; it.msgs.push({ me: false, text: "Ja he trobat parella per al proper torneig. Una altra vegada serà! 👋" }); }
+  const need = S.profile.side === "D" ? "R" : "D";
+  const urank = userPoints() > 0 ? playerRank(USER_ID) : 160;
+  const repBoost = S.rep / 100;
+  if (Math.random() < 0.42 + repBoost * 0.2) {
+    const lo = Math.max(1, Math.round(urank * (0.35 - repBoost * 0.2))), hi = Math.round(urank * 1.4 + 20);
+    const cands = PLAYERS.filter(p => p.side === need && p.id !== S.partner).map(p => ({ id: p.id, rk: playerRank(p.id) })).filter(x => x.rk >= lo && x.rk <= hi);
+    if (cands.length) {
+      const c = pick(cands);
+      S.inbox.unshift({ id: "o" + Date.now(), kind: "offer", from: c.id, state: "pending", at: S.calIndex, season: S.season, read: false,
+        msgs: [{ me: false, text: pick([
+          `Hola ${S.profile.nick || S.profile.name.split(" ")[0]}! Soc ${PMAP[c.id].name}. M'agrada molt com estàs jugant i em faria molta il·lusió fer parella amb tu al proper torneig. T'animes? 🎾`,
+          `Ei! T'escric perquè busco company de ${need === "R" ? "drive" : "revés"} i crec que encaixaríem perfecte. Fem parella? 🤝`,
+          `Bones! He vist els teus partits i tens molt nivell. Si vols, el proper torneig el juguem junts. Què me'n dius?`]) }] });
+      pushEvent({ type: "offer_rumor", who: c.id });
+    }
+  }
+  const pend = S.inbox.some(it => it.kind === "steal" && it.state === "pending");
+  if (S.partner && !pend) {
+    const lostEarly = userResult && !["W", "F", "SF"].includes(userResult.round);
+    const pRk = playerRank(S.partner);
+    const pStealBase = 0.18 + (lostEarly ? 0.14 : 0) + (pRk < urank ? 0.1 : -0.05);
+    if (Math.random() < pStealBase) {
+      // pretendent: jugador del teu costat amb més punts que tu
+      const mySide = S.profile.side;
+      const cands = PLAYERS.filter(p => p.side === mySide && pts(p.id) > userPoints() && playerRank(p.id) >= Math.max(1, pRk - 12) && playerRank(p.id) <= pRk + 25).map(p => p.id);
+      if (cands.length) {
+        const suitor = pick(cands);
+        const ph = S.partnerHist[S.partner] || { mp: 0, mw: 0, titles: 0 };
+        const adv = Math.log(pts(suitor) + pts(S.partner) + 50) - Math.log(userPoints() + pts(S.partner) + 50);
+        const loyalty = Math.min(0.9, ph.titles * 0.18 + ph.mw * 0.02 + S.rep / 200);
+        const pLeave = clamp(1 / (1 + Math.exp(-(adv * 2.2 - 0.2 - loyalty * 2))), 0.12, 0.9);
+        const name = S.profile.nick || S.profile.name.split(" ")[0];
+        S.inbox.unshift({ id: "s" + Date.now(), kind: "steal", from: S.partner, suitor, state: "pending", at: S.calIndex, season: S.season, read: false, pLeave, args: [],
+          msgs: [{ me: false, text: pick([
+            `${name}, t'he de ser sincer… ${PMAP[suitor].name} m'ha proposat jugar amb ell el proper torneig. M'ho estic pensant seriosament. 😬`,
+            `Ei ${name}. Abans que ho llegeixis enlloc: m'ha trucat ${PMAP[suitor].name} per fer parella. Encara no he dit res, però em tempta…`,
+            `Hola ${name}, tinc una oferta de ${PMAP[suitor].name} sobre la taula. No et vull enganyar: m'ho estic plantejant. 🤔`]) }] });
+        pushEvent({ type: "steal_rumor", who: S.partner, suitor });
+      }
+    }
+  }
+  save();
+}
+// Arguments per convèncer el company que es quedi
+export const RETAIN_ARGS = {
+  friend: { label: "🤝 Som un equip: mira tot el que hem fet junts", cost: 0 },
+  money: { label: "◆ Et dono una prima perquè et quedis", cost: -1 },
+  ambition: { label: "🏆 Confia en mi: el proper torneig el guanyem", cost: 0 },
+  release: { label: "👋 Si vols marxar, endavant", cost: 0 },
+};
+export function retainBonus(it) { return Math.round(Math.max(120, partnerReq(it.from).cost * 0.25 + 80)); }
+export function retainArg(it, key) {
+  const ph = S.partnerHist[it.from] || { mp: 0, mw: 0, titles: 0 };
+  const name = S.profile.nick || S.profile.name.split(" ")[0];
+  let delta = 0, reply = "", me = RETAIN_ARGS[key].label.replace(/^\S+\s/, "");
+  if (key === "friend") { delta = -(0.08 + Math.min(0.35, ph.titles * 0.12 + ph.mw * 0.015)); reply = ph.titles ? `És veritat… ${ph.titles} títol${ph.titles > 1 ? "s" : ""} junts no s'obliden fàcilment.` : ph.mw ? `Hem guanyat ${ph.mw} partits junts, sí… però encara no hem tocat cap títol.` : `Bé… la veritat és que encara no hem guanyat gaire res junts.`; }
+  if (key === "money") { const c = retainBonus(it); if (S.vibores < c) return { error: `Necessites ${c} ${CURRENCY}` }; S.vibores -= c; delta = -0.28; me = `T'ofereixo ${c} ${CURRENCY} de prima perquè et quedis.`; reply = `Uf, això és un detall important. Ho valoro molt. 💸`; }
+  if (key === "ambition") { const lv = level(); delta = -(0.04 + S.rep / 260 + Math.min(0.2, lv / 80)); reply = S.rep > 40 ? `Amb el nivell que estàs mostrant… sí, m'ho crec.` : `Les paraules estan bé, però necessito veure resultats.`; }
+  if (key === "release") { it.pLeave = 1; it.args.push(key); it.msgs.push({ me: true, text: "Si vols marxar, endavant. Et desitjo sort." }, { me: false, text: "Gràcies per entendre-ho, de debò. Ens veurem a la pista! 🙏" }); return decideSteal(it, true); }
+  it.pLeave = clamp(it.pLeave + delta, 0.03, 0.97); it.args.push(key);
+  it.msgs.push({ me: true, text: me }, { me: false, text: reply });
+  save();
+  return { ok: true, done: it.args.length >= 2 };
+}
+export function decideSteal(it, forced) {
+  const leave = forced === true ? true : Math.random() < it.pLeave;
+  it.state = leave ? "left" : "stayed";
+  const name = S.profile.nick || S.profile.name.split(" ")[0];
+  if (leave) {
+    if (forced !== true) it.msgs.push({ me: false, text: `Ho he pensat molt, ${name}… He decidit acceptar l'oferta de ${PMAP[it.suitor].name}. Gràcies per tot, de debò. 💔` });
+    // el company marxa amb el pretendent; l'antic company del pretendent queda sol
+    const log = [];
+    const sp = pairOf(it.suitor); const freed = [];
+    if (sp) { S.pairs = S.pairs.filter(p => p !== sp); freed.push(sp.d === it.suitor ? sp.r : sp.d); }
+    const P1 = PMAP[it.from], P2 = PMAP[it.suitor];
+    S.pairs.push(P1.side === "D" ? { d: it.from, r: it.suitor } : { d: it.suitor, r: it.from });
+    S.partner = null;
+    cascade(freed, log);
+    pushEvent({ type: "stolen", who: it.from, suitor: it.suitor, log });
+  } else {
+    it.msgs.push({ me: false, text: `Saps què? Em quedo amb tu. Anem a per totes! 💪🎾` });
+    S.rep = clamp(S.rep + 2, 0, 100);
+    pushEvent({ type: "retained", who: it.from, suitor: it.suitor });
+  }
+  save();
+  return { ok: true, decided: true, leave };
+}
+export function answerOffer(it, accept) {
+  if (accept) {
+    if (!S.unlocked.includes(it.from)) S.unlocked.push(it.from);
+    const log = setPartner(it.from);
+    it.state = "accepted"; it.msgs.push({ me: true, text: "Fet! Juguem junts. 🙌" }, { me: false, text: "Genial!! Ens veiem a la pista. Anem a per ells! 🔥" });
+    pushEvent({ type: "user_pair", who: it.from, log, viaOffer: true });
+    save(); return log;
+  }
+  it.state = "rejected"; it.msgs.push({ me: true, text: "Gràcies per pensar en mi, però de moment continuo amb la meva parella." }, { me: false, text: "Cap problema, potser més endavant. Sort! 👍" });
+  save(); return null;
+}
+export function pendingSteal() { return (S.inbox || []).find(it => it.kind === "steal" && it.state === "pending"); }
+export function unreadCount() { return (S.inbox || []).filter(it => !it.read || it.state === "pending").length + Math.max(0, (S.news || []).length - (S.newsSeen || 0)); }

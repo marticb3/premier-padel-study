@@ -4,6 +4,7 @@ import { Globe } from "./globe3d.js";
 import { COUNTRIES, PLAYERS } from "./data/players.js";
 import { ROUND_NAMES, POINTS, ENTRY_FEE } from "./data/calendar.js";
 import { GLOSSARY } from "./data/glossary.js";
+import * as News from "./news.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -23,7 +24,8 @@ function music(mode) {
   const S = E.S; if (!S) return;
   if (!S.settings.music) { anthem.pause(); return; }
   const base = S.settings.vol ?? 0.35;
-  const target = mode === "main" ? Math.min(1, base * 2.6) : mode === "bg" ? base * 0.32 : 0;
+  // L'himne només sona a la pantalla inicial (hub) i a la presentació dels jugadors (F2F)
+  const target = mode === "main" ? Math.min(1, base * 2.6) : mode === "hub" ? Math.min(1, base * 1.1) : 0;
   if (mode === "main" && musicMode !== "main") { try { anthem.currentTime = 6; } catch (e) {} }
   musicMode = mode;
   if (anthem.paused && target > 0) anthem.play().catch(() => {});
@@ -38,7 +40,7 @@ function music(mode) {
 // ───────── utilitats UI ─────────
 function toast(msg) { const t = el(`<div class="t">${msg}</div>`); $("#toast").append(t); setTimeout(() => t.remove(), 3200); }
 function clear() { screen.innerHTML = ""; }
-function show(node) { clear(); screen.append(node); return node; }
+function show(node) { clear(); screen.append(node); music("off"); return node; }
 function hubVisible(v) { for (const id of ["topbar", "sidenav", "hubPanel"]) $("#" + id).classList.toggle("hidden", !v); }
 function initials(name) { return esc((name || "?").split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase()); }
 function avatar(id, cls = "avatar") {
@@ -130,14 +132,14 @@ function explainHTML(q, chosen, outcome) {
 // ───────── arrencada ─────────
 initCourt($("#court3d"));
 const saved = E.load();
-if (saved) { goHub(); music("bg"); } else onboarding();
-document.addEventListener("pointerdown", () => { if (E.S && musicMode === "off") music("bg"); }, { once: true });
+if (saved) { goHub(); } else onboarding();
+document.addEventListener("pointerdown", () => { if (E.S && !$("#hubPanel").classList.contains("hidden")) music("hub"); }, { once: true });
 $$("#sidenav .navbtn").forEach(b => b.onclick = () => go(b.dataset.go));
 $("#profileChip").onclick = () => profileScreen();
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
 function go(where) {
-  ({ globe: globeScreen, ranking: rankingScreen, partners: () => partnerScreen("manage"), quick: quickScreen, exam: examSetup, review: reviewScreen, settings: settingsScreen })[where]?.();
+  ({ globe: globeScreen, ranking: rankingScreen, news: () => newsScreen(),  partners: () => partnerScreen("manage"), quick: quickScreen, exam: examSetup, review: reviewScreen, settings: settingsScreen })[where]?.();
 }
 
 // ───────── onboarding ─────────
@@ -165,7 +167,6 @@ function onboarding() {
     const name = $("#oName", n).value.trim();
     if (name.length < 2) { toast("Escriu el teu nom"); return; }
     E.newState({ name, nick: $("#oNick", n).value.trim(), country: $("#oCountry", n).value, side, photo });
-    music("bg");
     partnerScreen("first");
   };
 }
@@ -188,7 +189,7 @@ function renderChip() {
   $("#profileChip").innerHTML = `${avatar(E.USER_ID)}<div class="chip-txt"><b>${esc(S.profile.name)}</b><span>${pts > 0 ? "#" + rk + " FIP · " : "Sense rànquing · "}${E.fmt(pts)} pts</span><br><span class="v">◆ ${E.fmt(S.vibores)}</span> <span>· Nv ${E.level()}</span></div>`;
 }
 function goHub() {
-  clear(); hubVisible(true); setMode("hub"); showPlayers(false); renderChip(); music("bg");
+  clear(); hubVisible(true); setMode("hub"); showPlayers(false); renderChip(); music("hub"); News.flush(); updateBadge();
   const S = E.S;
   const cal = E.calendar();
   const cur = S.current ? cal.find(t => t.id === S.current.tid) : null;
@@ -196,7 +197,11 @@ function goHub() {
   const partner = S.partner ? E.player(S.partner) : null;
   const lockedNext = cal[S.calIndex] && cal[S.calIndex].state === "locked" ? cal[S.calIndex] : null;
   const hp = $("#hubPanel");
-  hp.innerHTML = `
+  const steal = E.pendingSteal(); const offers = (S.inbox || []).filter(it => it.kind === "offer" && it.state === "pending");
+  const alertCard = steal ? `<button class="card alert-card" id="hubAlert"><span class="al-ico">🚨</span><span><b>${esc(E.player(steal.from).name)}</b> té una oferta de ${esc(E.player(steal.suitor).name)} i s'ho està pensant. Parla amb ell!</span></button>`
+    : offers.length ? `<button class="card alert-card blue" id="hubAlert"><span class="al-ico">💬</span><span><b>${esc(E.player(offers[0].from).name)}</b>${offers.length > 1 ? ` i ${offers.length - 1} més` : ""} et proposa${offers.length > 1 ? "n" : ""} jugar junts.</span></button>`
+    : !S.partner ? `<button class="card alert-card" id="hubAlert"><span class="al-ico">⚠️</span><span>Ara mateix no tens company. Tria'n un abans del proper torneig.</span></button>` : "";
+  hp.innerHTML = alertCard + `
     <div class="card next-card">
       <div class="poster-mini"><canvas width="300" height="400" id="miniPoster" style="width:100%;height:100%"></canvas></div>
       <div style="flex:1;min-width:0">
@@ -224,6 +229,7 @@ function goHub() {
   $("#hubPlay").onclick = () => cur ? resumeTournament() : tournamentDetail(next);
   $("#hubCal").onclick = () => globeScreen();
   $("#hubPartner").onclick = () => partnerScreen("manage");
+  const al = $("#hubAlert"); if (al) al.onclick = () => steal ? chatScreen(steal.id) : offers.length ? chatScreen(offers[0].id) : partnerScreen("manage");
   drawPoster($("#miniPoster"), next, { mini: true });
 }
 
@@ -347,11 +353,12 @@ async function tournamentDetail(t) {
   drawPoster($("#tPoster", n), t, {});
   $("#tBack", n).onclick = goHub;
   $("#tDl", n).onclick = () => downloadCanvas($("#tPoster", n), `cartell-${t.id}.png`);
-  const sk = $("#tSkip", n); if (sk) sk.onclick = () => { E.advanceTo(t.idx + 1); toast(`Simulat: ${esc(t.name)}`); goHub(); };
+  const sk = $("#tSkip", n); if (sk) sk.onclick = () => { E.advanceTo(t.idx + 1); afterEvents(); toast(`Simulat: ${esc(t.name)}`); goHub(); };
   $("#tGo", n).onclick = () => {
+    const st = E.pendingSteal(); if (st) { toast(`Abans, parla amb ${esc(E.player(st.from).name)}: té una oferta i s'ho està pensant`); chatScreen(st.id); return; }
     if (S.vibores < ENTRY_FEE[t.cat] && t.cat !== "P2") { toast(`No tens prou ${E.CURRENCY}`); return; }
     if (S.vibores < ENTRY_FEE[t.cat]) toast("Beca de la federació: inscripció gratuïta al P2");
-    if (t.idx > S.calIndex) { const sims = E.advanceTo(t.idx); sims.forEach(s => s.champ && toast(`${esc(s.t.name)}: guanyen ${pairName(s.champ)}`)); }
+    if (t.idx > S.calIndex) { const sims = E.advanceTo(t.idx); afterEvents(); sims.slice(-2).forEach(s => s.champ && toast(`${esc(s.t.name)}: guanyen ${pairName(s.champ)}`)); }
     partnerScreen("entry", E.calendar()[t.idx]);
   };
 }
@@ -393,10 +400,10 @@ function partnerScreen(mode, t) {
       if (!ok) return; E.unlockPartner(id); toast("Company desbloquejat!");
     }
     if (mode === "entry") {
-      if (S.partner !== id) { const log = E.setPartner(id); await marketModal(log); }
+      if (S.partner !== id) { const log = E.setPartner(id); E.pushEvent({ type: "user_pair", who: id, log }); News.flush(); await marketModal(log); }
       registerTournament(t);
     } else {
-      if (S.partner !== id) { const log = E.setPartner(id); await marketModal(log); }
+      if (S.partner !== id) { const log = E.setPartner(id); E.pushEvent({ type: "user_pair", who: id, log }); News.flush(); await marketModal(log); }
       if (mode === "first") goHub(); else partnerScreen(mode, t);
     }
   }
@@ -451,7 +458,7 @@ function currentUserMatch() {
   return null;
 }
 function drawScreen() {
-  hubVisible(false); setMode("hub"); music("bg");
+  hubVisible(false); setMode("hub");
   const { t, dr } = CUR;
   const um = currentUserMatch();
   E.save();
@@ -479,7 +486,7 @@ function f2fScreen(um, opts = {}) {
   const { m, key } = um;
   const me = m.a?.user ? m.a : m.b, riv = m.a?.user ? m.b : m.a;
   const t = opts.t || CUR?.t;
-  setMode("present"); music("main");
+  setMode("present");
   const vk = E.pairKey(E.pairKey(riv.d, riv.r), "u");
   const vh = E.S.vsHist[vk] || { w: 0, l: 0 };
   const ph = E.S.partnerHist[E.S.partner] || { mp: 0, mw: 0, titles: 0 };
@@ -496,6 +503,7 @@ function f2fScreen(um, opts = {}) {
     </div>
     <div class="f2f-bot"><div class="small" style="text-align:center;opacity:.9">Dificultat de les preguntes: ${"★".repeat(Math.round(E.rivalLevel(riv)))}${"☆".repeat(5 - Math.round(E.rivalLevel(riv)))} · ${E.FORMATS[E.S.settings.format].label}${nick && nick.real ? " · ✦ sobrenom real" : ""}</div>
       <div class="row" style="justify-content:center"><button class="btn gold" id="fGo">Començar el partit</button><button class="btn ghost sm" id="fDl">Descarregar F2F</button><button class="btn ghost sm" id="fBack">Enrere</button></div></div></div>`));
+  music("main");
   $("#fGo", n).onclick = () => matchScreen(um, opts);
   $("#fBack", n).onclick = () => opts.quick ? goHub() : drawScreen();
   $("#fDl", n).onclick = () => f2fPoster(me, riv, t, key);
@@ -529,7 +537,7 @@ function matchScreen(um, opts = {}) {
   if (opts.exam) lvl = 3;
   const ms = { c: 0, w: 0, b: 0, n: 0, lets: 0, starW: 0, starL: 0, games: [0, 0], log: [] };
   let q = null, lastUnit = null, answered = false, timerI = null, server = 0;
-  setMode("match"); music("bg"); showPlayers(true);
+  setMode("match"); showPlayers(true);
   setFaces([me.d, me.r, riv.d, riv.r].map(id => E.photoURL(id)));
   const n = show(el(`<div class="overlay clear"><div class="hud">
     <div class="scoreboard"><div class="sb-row me" id="sbA"></div><div class="sb-row" id="sbB"></div><div class="sb-sub" id="sbSub"></div></div>
@@ -622,6 +630,7 @@ function afterMatch({ um, me, riv, won, scoreStr, ms, t, opts }) {
   let money = E.matchReward(opts.quick ? null : t, Math.max(0, roundIdx), won, grade);
   if (opts.quick) { const cut = Math.round(money * 0.6); S.vibores -= cut; money -= cut; } // a l'exhibició es guanya menys
   // resultat al quadre
+  if (!opts.quick) { try { News.chronicle({ t, roundKey: um.key, me, riv, won, scoreStr, ms }); } catch (e) { console.warn(e); } }
   if (!opts.quick) {
     const res = { w: won ? me : riv, l: won ? riv : me, score: won ? scoreStr : scoreStr.split(" ").map(s => s.split("-").reverse().join("-")).join(" ") };
     um.m.res = res;
@@ -670,7 +679,7 @@ function endTournament(champion, lostKey) {
   const result = { round: key, champion: champ ? { d: champ.d, r: champ.r } : null };
   S.current = null;
   E.finishTournament(t, dr, result);
-  CUR = null;
+  CUR = null; afterEvents();
   const n = show(el(`<div class="overlay res"><div class="card"><div class="kicker">${esc(t.name)}</div>
     <div class="title-xl">${key === "Q" ? "Eliminat a la prèvia" : "Eliminat a " + esc((ROUND_NAMES[key] || key).toLowerCase())}</div>
     <p>+<b>${E.fmt(aw.fip)}</b> punts FIP · +${E.fmt(aw.money)} ${E.CURRENCY}</p>
@@ -687,11 +696,11 @@ async function finalWin() {
   const me = { d: S.profile.side === "D" ? E.USER_ID : S.partner, r: S.profile.side === "D" ? S.partner : E.USER_ID };
   S.current = null;
   E.finishTournament(t, dr, { round: "W", champion: me });
-  CUR = null;
+  CUR = null; afterEvents();
   trophyScreen(t, aw);
 }
 function trophyScreen(t, aw) {
-  setMode("trophy"); music("main");
+  setMode("trophy");
   const S = E.S;
   const n = show(el(`<div class="overlay" style="background:none"><div class="trophy-stage"><div class="rays"></div>
     <div class="kicker" style="font-size:14px;z-index:2">${esc(t.name)} · ${S.season}</div>
@@ -912,6 +921,118 @@ function settingsScreen() {
   };
 }
 
+
+// ───────── notícies i missatges ─────────
+function updateBadge() {
+  const b = $('#sidenav [data-go="news"]'); if (!b || !E.S) return;
+  const n = E.unreadCount(); let s = b.querySelector(".badge");
+  if (!s) { s = document.createElement("span"); s.className = "badge"; b.append(s); }
+  s.textContent = n > 99 ? "99+" : n; s.style.display = n ? "grid" : "none";
+}
+function afterEvents() {
+  const before = (E.S.news || []).length; const inb = (E.S.inbox || []).filter(i => i.state === "pending").length;
+  News.flush();
+  const nn = (E.S.news || []).length - before;
+  if (nn > 0) setTimeout(() => toast(`📰 ${nn} notícia${nn > 1 ? "es" : ""} nova${nn > 1 ? "es" : ""} al circuit`), 600);
+  const st = E.pendingSteal();
+  if (st && !st.notified) { st.notified = true; setTimeout(() => toast(`🚨 Missatge de ${esc(E.player(st.from).name)}: té una oferta!`), 1400); }
+  const of = (E.S.inbox || []).find(i => i.kind === "offer" && i.state === "pending" && !i.notified);
+  if (of) { of.notified = true; setTimeout(() => toast(`💬 ${esc(E.player(of.from).name)} et proposa jugar junts`), 2200); }
+  E.save(); updateBadge();
+}
+const OUT = News.OUTLETS;
+function heroHTML(nw, big = false) {
+  const o = OUT[nw.outlet] || OUT.tv;
+  const ids = (nw.ids || []).filter(Boolean).slice(0, 2);
+  const figs = ids.map((id, i) => {
+    const u = E.photoURL(id);
+    if (id === E.USER_ID) return u ? `<img class="nh-u nh-${i}" src="${u}" alt="">` : `<div class="avatar nh-av nh-${i}">${initials(E.S.profile.name)}</div>`;
+    return u ? `<img class="nh-p nh-${i}" src="${u}" alt="" loading="lazy">` : `<div class="avatar nh-av nh-${i}">${initials(E.player(id).name)}</div>`;
+  }).join("");
+  return `<div class="nhero ${big ? "big" : ""}" style="--oc:${o.color}"><img class="nh-bg" src="assets/img/${nw.bg}.jpg" alt="" loading="lazy"><div class="nh-shade"></div>${figs}
+    <span class="nh-outlet" style="background:${o.color};color:${o.ink}">${esc(o.name)}</span>${nw.tag ? `<span class="nh-tag">${esc(nw.tag)}</span>` : ""}</div>`;
+}
+function newsScreen(tab = "news") {
+  hubVisible(false); setMode("hub");
+  const S = E.S; News.flush();
+  if (tab === "news") S.newsSeen = (S.news || []).length;
+  E.save();
+  const inbox = S.inbox || [];
+  const pendingN = inbox.filter(i => i.state === "pending").length;
+  const n = show(el(`<div class="overlay news-bg"><div class="ov-head"><button class="back" id="nBack">←</button><h2>${tab === "news" ? "NOTÍCIES" : "MISSATGES"}</h2></div>
+    <div class="tabs"><button data-t="news" class="${tab === "news" ? "on" : ""}">📰 Notícies</button><button data-t="inbox" class="${tab === "inbox" ? "on" : ""}">💬 Missatges${pendingN ? ` (${pendingN})` : ""}</button></div>
+    <div class="ov-body" id="nBody"></div></div>`));
+  $("#nBack", n).onclick = goHub;
+  $$(".tabs button", n).forEach(b => b.onclick = () => newsScreen(b.dataset.t));
+  const body = $("#nBody", n);
+  if (tab === "news") {
+    const list = S.news || [];
+    if (!list.length) { body.innerHTML = `<div class="card"><p>Encara no hi ha notícies. Juga o simula el primer torneig i la premsa començarà a parlar del circuit… i de tu. 🗞️</p></div>`; return; }
+    body.innerHTML = `<p class="note" style="margin:0 0 10px">Premsa fictícia del circuit Star Point: notícies generades pel que passa al joc.</p>` + list.map((nw, i) => {
+      const o = OUT[nw.outlet] || OUT.tv;
+      return i === 0 ? `<button class="ncard lead" data-i="${i}">${heroHTML(nw, true)}<div class="nc-b">${nw.hype ? `<div class="nc-hype">${esc(nw.hype)}</div>` : ""}<h3>${esc(nw.title)}</h3><p>${esc(nw.sub || "")}</p><span class="nc-meta" style="color:${o.color}">${esc(o.name)} · Temp. ${nw.season}</span></div></button>`
+        : `<button class="ncard" data-i="${i}">${heroHTML(nw)}<div class="nc-b">${nw.hype ? `<div class="nc-hype">${esc(nw.hype)}</div>` : ""}<h3>${esc(nw.title)}</h3><span class="nc-meta" style="color:${o.color}">${esc(o.name)}</span></div></button>`;
+    }).join("");
+    $$(".ncard", body).forEach(b => b.onclick = () => articleScreen(list[+b.dataset.i]));
+  } else {
+    if (!inbox.length) { body.innerHTML = `<div class="card"><p>Cap missatge. Quan algun jugador et vulgui de company, o algú intenti endur-se el teu, t'escriurà aquí.</p></div>`; return; }
+    body.innerHTML = inbox.map(it => {
+      const p = E.player(it.from); const last = it.msgs[it.msgs.length - 1];
+      const st = it.state === "pending" ? `<span class="pill ${it.kind === "steal" ? "lock" : "P1"}">${it.kind === "steal" ? "Urgent" : "Proposta"}</span>` : `<span class="pill">${{ accepted: "Acceptada", rejected: "Rebutjada", expired: "Caducada", left: "Ha marxat", stayed: "Es queda" }[it.state] || ""}</span>`;
+      return `<button class="urow inbox-row ${it.read ? "" : "unread"}" data-id="${it.id}">${avatar(it.from)}<div style="flex:1;min-width:0;text-align:left"><b>${esc(p.name)}</b> ${st}<div class="note ellip">${esc(last.me ? "Tu: " + last.text : last.text)}</div></div></button>`;
+    }).join("");
+    $$(".inbox-row", body).forEach(b => b.onclick = () => chatScreen(b.dataset.id));
+  }
+}
+function articleScreen(nw) {
+  const o = OUT[nw.outlet] || OUT.tv;
+  const n = show(el(`<div class="overlay news-bg"><div class="ov-head"><button class="back" id="aBack">←</button><h2 style="font-size:24px;color:${o.color};text-shadow:0 1px 0 #fff">${esc(o.name)}</h2></div>
+    <div class="ov-body"><article class="article">${heroHTML(nw, true)}
+      ${nw.hype ? `<div class="nc-hype big">${esc(nw.hype)}</div>` : ""}<h1>${esc(nw.title)}</h1><p class="a-sub">${esc(nw.sub || "")}</p>
+      <div class="a-meta">Redacció ${esc(o.name)} · Temporada ${nw.season} · <i>Notícia del joc</i></div>
+      ${(nw.body || []).map(p => `<p>${esc(p)}</p>`).join("")}
+    </article></div></div>`));
+  $("#aBack", n).onclick = () => newsScreen("news");
+}
+function chatScreen(id) {
+  hubVisible(false);
+  const S = E.S; const it = (S.inbox || []).find(x => x.id === id); if (!it) { newsScreen("inbox"); return; }
+  it.read = true; E.save(); updateBadge();
+  const p = E.player(it.from);
+  const n = show(el(`<div class="overlay news-bg chat"><div class="ov-head"><button class="back" id="cBack">←</button>${avatar(it.from)}<div style="flex:1"><h2 style="font-size:26px">${esc(p.name)}</h2><div class="note">#${E.playerRank(it.from)} FIP · ${p.side === "D" ? "drive" : "revés"}${it.kind === "steal" ? " · el teu company" : ""}</div></div></div>
+    <div class="ov-body chat-body" id="cBody"></div><div class="chat-actions" id="cAct"></div></div>`));
+  $("#cBack", n).onclick = () => newsScreen("inbox");
+  const render = () => {
+    $("#cBody", n).innerHTML = it.msgs.map(m => `<div class="bub ${m.me ? "me" : "them"}">${esc(m.text)}</div>`).join("") + (it.kind === "steal" && it.state === "pending" ? `<div class="chat-hint">${esc(E.player(it.suitor).name)} (#${E.playerRank(it.suitor)}) li ofereix jugar junts. Tens ${2 - it.args.length} argument${2 - it.args.length === 1 ? "" : "s"} per convèncer-lo.</div>` : "");
+    const act = $("#cAct", n); act.innerHTML = "";
+    if (it.state === "pending" && it.kind === "offer") {
+      const cu = E.partnerReq(it.from);
+      act.innerHTML = `<div class="note" style="margin-bottom:6px">Si acceptes, deixes ${S.partner ? esc(E.player(S.partner).name) : "la teva situació actual"} i jugues amb ${esc(p.name)}${cu.cost ? ` (sense pagar el fitxatge de ${E.fmt(cu.cost)} ${E.CURRENCY})` : ""}.</div><div class="row"><button class="btn sm" id="cYes">✅ Acceptar</button><button class="btn ghost sm" id="cNo">Rebutjar</button></div>`;
+      $("#cYes", n).onclick = async () => { const log = E.answerOffer(it, true); News.flush(); render(); if (log) await marketModal(log); renderChip(); };
+      $("#cNo", n).onclick = () => { E.answerOffer(it, false); render(); };
+    } else if (it.state === "pending" && it.kind === "steal") {
+      for (const [k, a] of Object.entries(E.RETAIN_ARGS)) {
+        if (it.args.includes(k)) continue;
+        const b = el(`<button class="btn ghost sm chat-opt">${esc(k === "money" ? `◆ Et dono ${E.retainBonus(it)} ${E.CURRENCY} de prima perquè et quedis` : a.label)}</button>`);
+        b.onclick = async () => {
+          const r = E.retainArg(it, k);
+          if (r.error) { toast(r.error); return; }
+          render();
+          if (r.decided) { News.flush(); afterDecision(); return; }
+          if (r.done) { act.innerHTML = `<div class="typing">${esc(p.name.split(" ")[0])} està escrivint…</div>`; await sleep(1400); const d = E.decideSteal(it); News.flush(); render(); afterDecision(d); }
+        };
+        act.append(b);
+      }
+      if (it.args.length) { const b = el(`<button class="btn sm chat-opt">Esperar la seva resposta</button>`); b.onclick = async () => { act.innerHTML = `<div class="typing">${esc(p.name.split(" ")[0])} està escrivint…</div>`; await sleep(1200); const d = E.decideSteal(it); News.flush(); render(); afterDecision(d); }; act.append(b); }
+    } else if (it.state === "left") {
+      act.innerHTML = `<button class="btn gold block" id="cNew">Buscar un nou company</button>`; $("#cNew", n).onclick = () => partnerScreen("manage");
+    }
+    requestAnimationFrame(() => { const b = $("#cBody", n); b.scrollTop = b.scrollHeight; });
+  };
+  const afterDecision = () => { renderChip(); updateBadge(); toast(it.state === "left" ? `💔 ${esc(p.name)} ha marxat amb ${esc(E.player(it.suitor).name)}` : `💪 ${esc(p.name)} es queda amb tu!`); };
+  render();
+}
+
 // exposa per a proves
-window.__spt = { E, goHub, drawScreen, globeScreen, rankingScreen, profileScreen, trophyScreen, partnerScreen, quickScreen, examSetup, reviewScreen, settingsScreen };
+window.__spt = { E, News, newsScreen, chatScreen, goHub, drawScreen, globeScreen, rankingScreen, profileScreen, trophyScreen, partnerScreen, quickScreen, examSetup, reviewScreen, settingsScreen };
 window.addEventListener("resize", () => { if (globe && globe.running) globe.resize(); });
