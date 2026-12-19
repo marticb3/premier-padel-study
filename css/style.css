@@ -457,3 +457,7 @@ table.t th{font-family:var(--cond);letter-spacing:.08em;text-transform:uppercase
 .push-t{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.25;min-width:0}
 .push-k{font-family:var(--cond);font-weight:800;font-size:11px;letter-spacing:.08em;color:#5b6b86}
 .chat .chat-actions{padding-bottom:10px}
+
+.acr-pop .acr-s{display:block;font-weight:700;margin-top:2px}
+.acr-pop .acr-d{display:block;margin-top:5px;font-weight:400;opacity:.92}
+.acr-pop .acr-h{display:block;margin-top:4px;font-style:italic;opacity:.8}

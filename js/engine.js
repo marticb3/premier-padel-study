@@ -31,7 +31,7 @@ export function newState(profile) {
   autoPairRest(pairs);
   S = {
     v: 1, qv: QBANK_VERSION, created: Date.now(),
-    profile: { name: profile.name, nick: profile.nick || "", country: profile.country, side: profile.side, photo: profile.photo || null, age: profile.age || null, photoCut: profile.photoCut || null, cutOn: true, cutTried: !!profile.photo },
+    profile: { name: profile.name, nick: profile.nick || "", country: profile.country, side: profile.side, photo: profile.photo || null, age: profile.age || null, photoCut: profile.photoCut || null, cutOn: true, cutTries: profile.photo && !profile.photoCut ? 1 : 0 },
     season: 2027, calIndex: 0, played: {}, // played[tid] = {userRound, champion,...}
     players, pairs, // pairs AI actuals
     partner: null, unlocked: [], // ids desbloquejats

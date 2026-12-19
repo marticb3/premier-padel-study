@@ -1,5 +1,27 @@
-// Retall del fons de la foto de l'usuari, tot dins del mòbil (MediaPipe Selfie Segmentation, Apache 2.0).
-// El model (≈6 MB) només es descarrega la primera vegada que es retalla una foto.
+// Retall del fons de la foto de l'usuari, tot dins del mòbil (MediaPipe, Google, Apache 2.0).
+// Motor principal: MediaPipe Tasks en CPU (no depèn de WebGL; funciona a iPhone i Android).
+// Reserva: MediaPipe Selfie Segmentation (WebGL). Els fitxers només es baixen la primera vegada que es retalla una foto.
+let tasksP = null;
+function loadTasks() {
+  if (tasksP) return tasksP;
+  tasksP = (async () => {
+    const base = new URL("vendor/mediapipe-tasks/", location.href).href;
+    const { FilesetResolver, ImageSegmenter } = await import(base + "vision_bundle.mjs");
+    const fs = await FilesetResolver.forVisionTasks(base.replace(/\/$/, ""));
+    return ImageSegmenter.createFromOptions(fs, { baseOptions: { modelAssetPath: base + "selfie_meta.tflite", delegate: "CPU" }, runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false });
+  })();
+  tasksP.catch(() => { tasksP = null; });
+  return tasksP;
+}
+async function maskTasks(canvas, w, h) {
+  const seg = await loadTasks();
+  const res = seg.segment(canvas);
+  const m = res.confidenceMasks[res.confidenceMasks.length - 1];
+  const f = m.getAsFloat32Array(), mw = m.width, mh = m.height, p = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p[y * w + x] = f[Math.min(mh - 1, (y * mh / h) | 0) * mw + Math.min(mw - 1, (x * mw / w) | 0)];
+  res.close && res.close();
+  return p;
+}
 let segP = null, pending = null;
 function loadSeg() {
   if (segP) return segP;
@@ -44,22 +66,28 @@ function guided(Ig, p, w, h, r, eps) {
   return q;
 }
 
+async function maskLegacy(ic, w, h) {
+  const seg = await loadSeg();
+  const r = await new Promise((res, rej) => { pending = res; Promise.resolve(seg.send({ image: ic })).catch(rej); setTimeout(() => rej(new Error("timeout")), 25000); });
+  const mc = document.createElement("canvas"); mc.width = w; mc.height = h;
+  const mg = mc.getContext("2d", { willReadFrequently: true }); mg.drawImage(r.segmentationMask, 0, 0, w, h);
+  const md = mg.getImageData(0, 0, w, h).data, p = new Float32Array(w * h);
+  let opaque = true; for (let i = 3; i < md.length; i += 4 * 97) if (md[i] < 250) { opaque = false; break; }
+  for (let i = 0; i < w * h; i++) p[i] = (opaque ? md[i * 4] : md[i * 4 + 3]) / 255;
+  return p;
+}
 // Retorna una imatge WebP/PNG amb fons transparent, 440×550, amb la persona centrada a baix (com els retalls dels jugadors).
 export async function cutoutPhoto(dataURL) {
   const img = await loadImg(dataURL);
-  const seg = await loadSeg();
   const sc0 = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
   const w = Math.round(img.naturalWidth * sc0), h = Math.round(img.naturalHeight * sc0), n = w * h;
   const ic = document.createElement("canvas"); ic.width = w; ic.height = h;
   const ig = ic.getContext("2d", { willReadFrequently: true }); ig.drawImage(img, 0, 0, w, h);
-  const r = await new Promise((res, rej) => { pending = res; Promise.resolve(seg.send({ image: ic })).catch(rej); setTimeout(() => rej(new Error("timeout")), 20000); });
-  const mc = document.createElement("canvas"); mc.width = w; mc.height = h;
-  const mg = mc.getContext("2d", { willReadFrequently: true }); mg.drawImage(r.segmentationMask, 0, 0, w, h);
-  const md = mg.getImageData(0, 0, w, h).data, px = ig.getImageData(0, 0, w, h);
-  // confiança = canal alfa (si el navegador el dona opac, el vermell)
-  let opaque = true; for (let i = 3; i < md.length; i += 4 * 97) if (md[i] < 250) { opaque = false; break; }
-  const p = new Float32Array(n), G = new Float32Array(n);
-  for (let i = 0; i < n; i++) { p[i] = (opaque ? md[i * 4] : md[i * 4 + 3]) / 255; const d = px.data; G[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255; }
+  let p = null;
+  try { p = await maskTasks(ic, w, h); } catch (e) { console.warn("tasks", e); }
+  if (!p) p = await maskLegacy(ic, w, h);
+  const px = ig.getImageData(0, 0, w, h), G = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const d = px.data; G[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255; }
   const rad = Math.max(4, Math.round(Math.max(w, h) / 90));
   const q = guided(G, p, w, h, rad, 0.004);
   const al = new Uint8ClampedArray(n);

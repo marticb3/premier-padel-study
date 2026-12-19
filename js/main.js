@@ -73,20 +73,24 @@ const ACR_KEYS = Object.keys(GLOSSARY).sort((a, b) => b.length - a.length);
 const ACR_RE = new RegExp(`(?<![\\p{L}\\d])(${ACR_KEYS.map(k => k.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(?![\\p{L}\\d])`, "gu");
 const STOP = new Set(["de","del","dels","la","les","el","els","i","a","al","en","amb","per","que","un","una","o","l","d","s","és","màxima","màxim"]);
 const words = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(w => w.length > 3 && !STOP.has(w));
-// No enllacem una sigla si la seva definició donaria la resposta
-function giveaway(acr, q) {
-  const qt = (q.q || "").toLowerCase();
-  const a = acr.toLowerCase();
-  if (new RegExp(`(què|que) (vol dir|volen dir|significa|signifiquen|és|són)[^?]*\\b${a.replace(/[^a-z0-9₂]/g, ".")}\\b`, "i").test(qt)) return true;
-  const def = new Set(words(GLOSSARY[acr]));
-  const corr = words(q.o ? q.o[0] : "");
-  if (!corr.length) return false;
-  const hit = corr.filter(w => def.has(w)).length;
-  return hit >= 2 || hit / corr.length >= 0.5;
+// Totes les sigles es poden clicar. Abans de respondre:
+//  - si la pregunta demana precisament què vol dir la sigla → no es mostra (es veurà a la correcció);
+//  - si la definició donaria la resposta → només es mostra què volen dir les lletres.
+const gtext = (k) => { const g = GLOSSARY[k]; return !g ? "" : typeof g === "string" ? g : g.s + " " + g.d; };
+function glossMode(acr, q) {
+  if (!q) return "full";
+  const qt = (q.q || "").toLowerCase(), a = acr.toLowerCase();
+  if (new RegExp(`(què|que) (vol dir|volen dir|significa|signifiquen|és|són)[^?]*\\b${a.replace(/[^a-z0-9₂]/g, ".")}\\b`, "i").test(qt)) return "ask";
+  const corr = words(q.o ? q.o[0] : q.opts ? q.opts[q.correct] : "");
+  if (!corr.length) return "full";
+  const over = (t) => { const d = new Set(words(t)); const hit = corr.filter(w => d.has(w)).length; return hit >= 2 || hit / corr.length >= 0.5; };
+  const g = GLOSSARY[acr];
+  if (!over(gtext(acr))) return "full";
+  return typeof g === "object" && !over(g.s) ? "short" : "hide";
 }
 function gloss(text, q) {
   const safe = esc(text);
-  return safe.replace(ACR_RE, (m) => giveaway(m, q) ? m : `<span class="acr" data-acr="${esc(m)}" role="button" tabindex="0">${m}</span>`);
+  return safe.replace(ACR_RE, (m) => `<span class="acr" data-acr="${esc(m)}" data-m="${glossMode(m, q)}" role="button" tabindex="0">${m}</span>`);
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest(".acr");
@@ -95,7 +99,9 @@ document.addEventListener("click", (e) => {
   e.stopPropagation(); e.preventDefault();
   if (old) old.remove();
   const k = a.dataset.acr;
-  const pop = el(`<div class="acr-pop"><b>${esc(k)}</b> ${esc(GLOSSARY[k] || "")}</div>`);
+  const g = GLOSSARY[k] || "", md = a.dataset.m || "full";
+  const S_ = typeof g === "string" ? g : g.s, D_ = typeof g === "string" ? "" : g.d;
+  const pop = el(`<div class="acr-pop"><b>${esc(k)}</b> ${md === "ask" ? `<span class="acr-h">Aquesta pregunta va precisament d'aquesta sigla. Ho veuràs a la correcció 😉</span>` : md === "hide" ? `<span class="acr-h">Ara no te la puc dir sense donar-te la resposta. Surt a la correcció 😉</span>` : `<span class="acr-s">${esc(S_)}</span>${D_ ? md === "short" ? `<span class="acr-d acr-h">La definició completa surt a la correcció (donaria la resposta).</span>` : `<span class="acr-d">${esc(D_)}</span>` : ""}`}</div>`);
   document.body.append(pop);
   const r = a.getBoundingClientRect();
   const pw = Math.min(300, window.innerWidth - 20);
@@ -126,7 +132,7 @@ function explainHTML(q, chosen, outcome) {
   const head = outcome === "c" ? `<div class="ex-head ok">✅ Correcte!</div>` : outcome === "b" ? `<div class="ex-head">○ En blanc · 0 punts a l'examen</div>` : `<div class="ex-head bad">❌ Incorrecte · −0,33 a l'examen</div>`;
   const rows = q.opts.map((o, j) => {
     const ok = j === q.correct, mine = j === chosen;
-    return `<div class="ex-row ${ok ? "ok" : mine ? "bad" : ""}"><div class="ex-o"><span class="ex-i">${ok ? "✓" : "✗"}</span><b>${"ABCD"[j]}.</b> ${gloss(o, q)}${mine && !ok ? ` <em>(la teva)</em>` : ""}</div><div class="ex-w">${ok ? "<b>Per què és correcta:</b> " : "<b>Per què no:</b> "}${esc(q.whys[j])}</div></div>`;
+    return `<div class="ex-row ${ok ? "ok" : mine ? "bad" : ""}"><div class="ex-o"><span class="ex-i">${ok ? "✓" : "✗"}</span><b>${"ABCD"[j]}.</b> ${gloss(o, null)}${mine && !ok ? ` <em>(la teva)</em>` : ""}</div><div class="ex-w">${ok ? "<b>Per què és correcta:</b> " : "<b>Per què no:</b> "}${gloss(q.whys[j], null)}</div></div>`;
   }).join("");
   return `<div class="explain">${head}${rows}${notesHTML(q)}</div>`;
 }
@@ -182,6 +188,15 @@ function onboarding() {
     partnerScreen("first");
   };
 }
+// Retalla automàticament la foto de l'usuari si encara té fons (fins a 3 intents, un per obertura)
+let cutting = false;
+function autoCut() {
+  const pr = E.S.profile;
+  if (cutting || !pr.photo || pr.photoCut || pr.cutOn === false || (pr.cutTries || 0) >= 3) return;
+  cutting = true; pr.cutTries = (pr.cutTries || 0) + 1; E.save();
+  cutoutPhoto(pr.photoFull || pr.photo).then(cut => { pr.photoCut = cut; E.save(); renderChip(); if (!$("#hubPanel").classList.contains("hidden")) goHub(); toast("✂️ Fons de la teva foto retallat"); })
+    .catch(e => console.warn("cut", e)).finally(() => { cutting = false; });
+}
 // llegeix la foto sencera (màx. 1000 px) per retallar-ne la persona
 function readFull(file) {
   return new Promise(res => { const r = new FileReader(); r.onload = () => { const img = new Image(); img.onload = () => {
@@ -219,10 +234,7 @@ function renderChip() {
 }
 function goHub() {
   clear(); hubVisible(true); setMode("hub"); showPlayers(false); renderChip(); music("hub"); News.flush(); updateBadge();
-  if (E.S.profile.photo && !E.S.profile.photoCut && !E.S.profile.cutTried) {
-    E.S.profile.cutTried = true; E.save();
-    cutoutPhoto(E.S.profile.photo).then(cut => { E.S.profile.photoCut = cut; E.save(); renderChip(); toast("✂️ He retallat el fons de la teva foto (ho pots desactivar al perfil)"); }).catch(e => console.warn(e));
-  }
+  autoCut();
   setTimeout(notifyPending, 900);
   const S = E.S;
   const cal = E.calendar();
@@ -837,15 +849,21 @@ function editProfile() {
     <label class="f">Sobrenom</label><input class="i" id="eNick" value="${esc(S.profile.nick)}" maxlength="24">
     <label class="f">Nacionalitat</label><select class="i" id="eC">${Object.entries(COUNTRIES).sort((a, b) => a[1].n.localeCompare(b[1].n)).map(([k, v]) => `<option value="${k}" ${k === S.profile.country ? "selected" : ""}>${v.f} ${v.n}</option>`).join("")}</select>
     <label class="f">Edat</label><input class="i" id="eAge" type="number" min="10" max="70" inputmode="numeric" value="${S.profile.age || ""}" placeholder="Opcional">
-    <label class="f">Foto</label><div class="photo-up"><div class="cut-prev" id="eAv">${E.photoURL(E.USER_ID) ? `<img src="${E.photoURL(E.USER_ID)}">` : `<span>${initials(S.profile.name)}</span>`}</div><div><input type="file" id="eF" accept="image/*" hidden><button class="btn ghost sm" id="eFB">Canviar foto</button><div class="note" id="eNote" style="margin-top:4px"></div></div></div>
+    <label class="f">Foto</label><div class="photo-up"><div class="cut-prev" id="eAv">${E.photoURL(E.USER_ID) ? `<img src="${E.photoURL(E.USER_ID)}">` : `<span>${initials(S.profile.name)}</span>`}</div><div><input type="file" id="eF" accept="image/*" hidden><button class="btn ghost sm" id="eFB">Canviar foto</button>${S.profile.photo && !S.profile.photoCut ? ` <button class="btn ghost sm" id="eCutNow">✂️ Retallar fons</button>` : ""}<div class="note" id="eNote" style="margin-top:4px"></div></div></div>
     <label class="chk"><input type="checkbox" id="eCut" ${S.profile.cutOn !== false ? "checked" : ""}> Retallar el fons de la foto (com els jugadors)</label>
     <p class="note">La posició (drive/revés) no es pot canviar a mitja carrera perquè condiciona els companys.</p>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost sm" id="eX">Cancel·la</button><button class="btn sm" id="eOk">Desar</button></div></div></div>`);
   $("#app").append(n);
   $("#eFB", n).onclick = () => $("#eF", n).click();
+  const cn = $("#eCutNow", n); if (cn) cn.onclick = async () => {
+    const pv = $("#eAv", n), nt = $("#eNote", n); pv.classList.add("busy"); nt.textContent = "Retallant el fons…"; cn.disabled = true;
+    try { photoCut = await cutoutPhoto(S.profile.photo); pv.innerHTML = `<img src="${photoCut}">`; nt.textContent = "✓ Fons retallat. Desa per aplicar-ho."; cn.remove(); }
+    catch (e) { nt.textContent = "No s'ha pogut retallar. Prova amb una foto on es vegi bé la persona."; cn.disabled = false; }
+    pv.classList.remove("busy");
+  };
   $("#eF", n).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = await pickPhoto(f, $("#eAv", n), $("#eNote", n)); photo = r.photo; photoCut = r.cut; };
   $("#eX", n).onclick = () => n.remove();
-  $("#eOk", n).onclick = () => { S.profile.name = $("#eName", n).value.trim() || S.profile.name; S.profile.nick = $("#eNick", n).value.trim(); S.profile.country = $("#eC", n).value; S.profile.photo = photo; S.profile.photoCut = photoCut; S.profile.cutOn = $("#eCut", n).checked; S.profile.cutTried = true;
+  $("#eOk", n).onclick = () => { S.profile.name = $("#eName", n).value.trim() || S.profile.name; S.profile.nick = $("#eNick", n).value.trim(); S.profile.country = $("#eC", n).value; S.profile.photo = photo; S.profile.photoCut = photoCut; S.profile.cutOn = $("#eCut", n).checked; S.profile.cutTries = photoCut ? 0 : 1;
     const age = parseInt($("#eAge", n).value, 10); S.profile.age = age >= 10 && age <= 70 ? age : null; E.save(); n.remove(); renderChip(); profileScreen(); };
 }
 
@@ -906,7 +924,7 @@ function examRun(units) {
     const g = E.examGrade(c, w, qs.length); E.S.vibores += Math.round(g * 8); E.save();
     show(el(`<div class="overlay fip-bg"><div class="ov-head"><button class="back" onclick="">←</button><h2>RESULTAT</h2></div><div class="ov-body">
       <div class="card" style="text-align:center"><div class="grade" style="font-size:72px">${g.toFixed(2)}<small>/10</small></div><p>✓ ${c} · ✗ ${w} (−${(w / 3).toFixed(2)}) · ○ ${b}</p><p class="small mut">+${Math.round(g * 8)} ${E.CURRENCY}</p></div>
-      <div class="sect">Correcció</div>${qs.map((q, k) => { const o = ans[k] === null ? "b" : ans[k] === q.correct ? "c" : "w"; return `<div class="qcard static" style="margin-bottom:10px"><div class="qmeta"><span>${k + 1}. ${q.u} · ${esc(E.UNITS[q.u])}</span></div><div class="qtext">${gloss(q.q, q)}</div>${explainHTML(q, ans[k] === null ? -1 : ans[k], o)}</div>`; }).join("")}
+      <div class="sect">Correcció</div>${qs.map((q, k) => { const o = ans[k] === null ? "b" : ans[k] === q.correct ? "c" : "w"; return `<div class="qcard static" style="margin-bottom:10px"><div class="qmeta"><span>${k + 1}. ${q.u} · ${esc(E.UNITS[q.u])}</span></div><div class="qtext">${gloss(q.q, null)}</div>${explainHTML(q, ans[k] === null ? -1 : ans[k], o)}</div>`; }).join("")}
       <button class="btn block" id="xHome">Tornar</button></div></div>`));
     $(".back", screen).onclick = goHub; $("#xHome", screen).onclick = goHub;
   }
@@ -919,7 +937,7 @@ function reviewScreen() {
   const ids = Object.entries(S.wrongQ).sort((a, b) => b[1] - a[1]).map(([id]) => E.QUESTIONS[+id]).filter(Boolean);
   const n = show(el(`<div class="overlay fip-bg"><div class="ov-head"><button class="back" id="vBack">←</button><h2>REPÀS D'ERRADES</h2>${ids.length ? `<button class="btn sm" id="vPlay">Practicar</button>` : ""}</div><div class="ov-body">
     <p class="small mut" style="margin-top:0">Les preguntes que falles surten més sovint als partits (repetició espaiada) fins que les encertes.</p>
-    ${ids.length ? ids.map(q0 => { const q = { ...q0, opts: q0.o, whys: q0.w, correct: 0 }; return `<div class="qcard static" style="margin-bottom:10px"><div class="qmeta"><span>${q.u} · ${esc(E.UNITS[q.u])}</span><span>fallada ${S.wrongQ[q.id]}×</span></div><div class="qtext">${gloss(q.q, q)}</div>${explainHTML(q, -2, "c").replace('<div class="ex-head ok">✅ Correcte!</div>', "")}</div>`; }).join("") : `<div class="card"><p>Cap errada pendent. 💪</p></div>`}
+    ${ids.length ? ids.map(q0 => { const q = { ...q0, opts: q0.o, whys: q0.w, correct: 0 }; return `<div class="qcard static" style="margin-bottom:10px"><div class="qmeta"><span>${q.u} · ${esc(E.UNITS[q.u])}</span><span>fallada ${S.wrongQ[q.id]}×</span></div><div class="qtext">${gloss(q.q, null)}</div>${explainHTML(q, -2, "c").replace('<div class="ex-head ok">✅ Correcte!</div>', "")}</div>`; }).join("") : `<div class="card"><p>Cap errada pendent. 💪</p></div>`}
   </div></div>`));
   $("#vBack", n).onclick = goHub;
   const p = $("#vPlay", n); if (p) p.onclick = () => drill(ids);
@@ -1118,5 +1136,5 @@ function notifyPending() {
 }
 
 // exposa per a proves
-window.__spt = { E, News, AI, newsScreen, chatScreen, notifyBanner, goHub, drawScreen, globeScreen, rankingScreen, profileScreen, trophyScreen, partnerScreen, quickScreen, examSetup, reviewScreen, settingsScreen };
+window.__spt = { E, News, AI, gloss, explainHTML, newsScreen, chatScreen, notifyBanner, goHub, drawScreen, globeScreen, rankingScreen, profileScreen, trophyScreen, partnerScreen, quickScreen, examSetup, reviewScreen, settingsScreen };
 window.addEventListener("resize", () => { if (globe && globe.running) globe.resize(); });

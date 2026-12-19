@@ -161,7 +161,7 @@ Quan fitxes un jugador, el seu company queda sol i es reorganitza en cascada:
 - Cada moviment genera la seva notícia (rumor → oficial / desmentit / «¡SE ROMPE! 💔»).
 
 ### 3.12 Foto de l'usuari
-En pujar la foto (inici o perfil) es retalla el fons automàticament al mòbil amb MediaPipe Selfie Segmentation (Google, Apache 2.0, a `vendor/mediapipe`, ≈6 MB que només es baixen quan es retalla). Es refina la vora amb un filtre guiat i es conserva només la persona. Surt sense fons com els jugadors (F2F, celebració, cartells, notícies). Es pot desactivar al perfil. Si ja hi havia una foto, es retalla sola una vegada. També es pot indicar l'edat (opcional), que fan servir les propostes.
+En pujar la foto (inici o perfil) es retalla el fons automàticament al mòbil i a partir d'aquí es fa servir **només la foto sense fons a tot arreu** (avatar, xip, rànquing, F2F, cartells, celebració, pista 3D, notícies). Motor principal: MediaPipe Tasks ImageSegmenter en CPU (no depèn de WebGL; `vendor/mediapipe-tasks`, ≈14 MB, amb el model selfie al qual s'han afegit les metadades de normalització). Reserva: MediaPipe Selfie Segmentation amb WebGL (`vendor/mediapipe`). Tot és de Google amb llicència Apache 2.0 i només es baixa quan es retalla. Si falla, es torna a provar sol en obrir l'app (fins a 3 vegades) i al perfil hi ha el botó «✂️ Retallar fons». Es refina la vora amb un filtre guiat i es conserva només la persona. Surt sense fons com els jugadors (F2F, celebració, cartells, notícies). Es pot desactivar al perfil. També es pot indicar l'edat (opcional), que fan servir les propostes.
 
 ## 4. Dades reals utilitzades
 
@@ -186,7 +186,7 @@ Per actualitzar-lo: `js/data/calendar.js`.
 - **58 casos pràctics** (futbol, handbol, bàsquet…) marcats com a aplicats; surten una mica més sovint als partits.
 - Cada pregunta té: unitat, dificultat (1–5), 4 opcions, **el raonament de cada opció** (per què la correcta és correcta i per què cada incorrecta no ho és) i una **referència als apunts**.
 - **Correcció**: en respondre es mostren les 4 opcions amb ✓/✗ i el seu raonament, i un **retall de la pàgina dels apunts** amb el tros marcat en groc (si hi ha un gràfic o una taula al costat, s'inclou al retall). «Veure pàgina» obre la pàgina sencera ampliada.
-- **Sigles clicables**: les sigles (PHV, NFOR, HRV, VCCE, EME…) es poden tocar per veure què volen dir. El glossari (`js/data/glossary.js`) només dona el significat, i **no s'enllaça la sigla quan la definició donaria la resposta** (p. ex. a «Què vol dir NFOR?»).
+- **Sigles clicables a totes les preguntes** (enunciat, opcions i correcció): 85 sigles al glossari (`js/data/glossary.js`), cadascuna amb **què volen dir les lletres** i una **definició breu**. Abans de respondre, si la definició donaria la resposta només es mostren les lletres, i si la pregunta és precisament què vol dir la sigla, el globus avisa que es veurà a la correcció. A la correcció es mostra tot.
 - **Opcions equilibrades**: la correcta no és sistemàticament la més llarga (és la més llarga en un ~31 % de les preguntes i la més curta en un ~18 %, prop de l'atzar del 25 %).
 - S'inclouen les «trampes» marcades als apunts (p. ex. frontera NFOR/OTS de 2 mesos vs 1 mes de la infografia, el fàrtlek a la taula de resistència específica, les càries com a possible pregunta).
 - Modes: **Circuit**, **Partit ràpid**, **Simulacre d'examen** (20 preguntes, 60 min, −0,33, amb correcció detallada), **Repàs d'errades**.
