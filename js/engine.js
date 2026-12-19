@@ -1,5 +1,5 @@
 // Lògica del joc: estat, rànquing, parelles, quadres, simulació, preguntes i puntuació de pàdel.
-import { PLAYERS, PAIRS_2027, HISTORY } from "./data/players.js";
+import { PLAYERS, PAIRS_2027, HISTORY, COUNTRIES } from "./data/players.js";
 import { CAL_2027, POINTS, DRAW, UNLOCK, ENTRY_FEE, CAT_MULT } from "./data/calendar.js";
 import { QDATA } from "./data/questions.js";
 
@@ -31,7 +31,7 @@ export function newState(profile) {
   autoPairRest(pairs);
   S = {
     v: 1, qv: QBANK_VERSION, created: Date.now(),
-    profile: { name: profile.name, nick: profile.nick || "", country: profile.country, side: profile.side, photo: profile.photo || null, age: profile.age || null },
+    profile: { name: profile.name, nick: profile.nick || "", country: profile.country, side: profile.side, photo: profile.photo || null, age: profile.age || null, photoCut: profile.photoCut || null, cutOn: true, cutTried: !!profile.photo },
     season: 2027, calIndex: 0, played: {}, // played[tid] = {userRound, champion,...}
     players, pairs, // pairs AI actuals
     partner: null, unlocked: [], // ids desbloquejats
@@ -85,9 +85,10 @@ export function player(id) {
 export function pts(id) { return id === USER_ID ? userPoints() : (S.players[id]?.pts || 0); }
 export function racePts(id) { return id === USER_ID ? S.race : (S.players[id]?.race || 0); }
 export function photoURL(id) {
-  if (id === USER_ID) return S.profile.photo || null;
+  if (id === USER_ID) return (S.profile.cutOn !== false && S.profile.photoCut) || S.profile.photo || null;
   const p = PMAP[id]; return p && p.photo ? `assets/players/${p.photo}.webp` : null;
 }
+export function userIsCut() { return !!(S.profile.cutOn !== false && S.profile.photoCut); }
 export function userPoints() {
   // millors 21 resultats en les darreres 52 setmanes (dates del joc)
   const now = gameDate();
@@ -407,6 +408,7 @@ export function awardAI(t, dr) {
   const fin = dr.rounds[dr.rounds.length - 1][0];
   if (fin && fin.res && fin.res.w) give(fin.res.w, "W");
   const champ = fin?.res?.w;
+  if (champ) for (const id of [champ.d, champ.r]) if (id !== USER_ID && S.players[id]) S.players[id].titles = (S.players[id].titles || 0) + 1;
   for (const p of PLAYERS) {
     const st = S.players[p.id];
     const e = earned[p.id] || 0;
@@ -452,7 +454,7 @@ export function finishTournament(t, dr, userResult) {
 export function newSeason() {
   S.season += 1; S.calIndex = 0; S.race = 0;
   pushEvent({ type: "season", season: S.season });
-  for (const id in S.players) S.players[id].race = 0;
+  for (const id in S.players) { S.players[id].race = 0; S.players[id].titles = 0; }
 }
 
 // ───────── recompenses ─────────
@@ -629,16 +631,13 @@ export function marketTick(userPlayed, userResult) {
   const need = S.profile.side === "D" ? "R" : "D";
   const urank = userPoints() > 0 ? playerRank(USER_ID) : 160;
   const repBoost = S.rep / 100;
-  if (Math.random() < 0.42 + repBoost * 0.2) {
+  if (!S.firstOfferDone || Math.random() < 0.42 + repBoost * 0.2) {
     const lo = Math.max(1, Math.round(urank * (0.35 - repBoost * 0.2))), hi = Math.round(urank * 1.4 + 20);
     const cands = PLAYERS.filter(p => p.side === need && p.id !== S.partner).map(p => ({ id: p.id, rk: playerRank(p.id) })).filter(x => x.rk >= lo && x.rk <= hi);
     if (cands.length) {
       const c = pick(cands);
-      S.inbox.unshift({ id: "o" + Date.now(), kind: "offer", from: c.id, state: "pending", at: S.calIndex, season: S.season, read: false,
-        msgs: [{ me: false, text: pick([
-          `Hola ${S.profile.nick || S.profile.name.split(" ")[0]}! Soc ${PMAP[c.id].name}. M'agrada molt com estàs jugant i em faria molta il·lusió fer parella amb tu al proper torneig. T'animes? 🎾`,
-          `Ei! T'escric perquè busco company de ${need === "R" ? "drive" : "revés"} i crec que encaixaríem perfecte. Fem parella? 🤝`,
-          `Bones! He vist els teus partits i tens molt nivell. Si vols, el proper torneig el juguem junts. Què me'n dius?`]) }] });
+      S.firstOfferDone = true;
+      S.inbox.unshift({ id: "o" + Date.now(), kind: "offer", from: c.id, state: "pending", at: S.calIndex, season: S.season, read: false, interest: 0, msgs: offerPitch(c.id), used: [] });
       pushEvent({ type: "offer_rumor", who: c.id });
     }
   }
@@ -726,3 +725,128 @@ export function answerOffer(it, accept) {
 }
 export function pendingSteal() { return (S.inbox || []).find(it => it.kind === "steal" && it.state === "pending"); }
 export function unreadCount() { return (S.inbox || []).filter(it => !it.read || it.state === "pending").length + Math.max(0, (S.news || []).length - (S.newsSeen || 0)); }
+
+
+// ───────── xat amb els jugadors ─────────
+const FLAGN = (c) => (COUNTRIES[c] ? COUNTRIES[c].n : c);
+// «de» + país en català: d'Espanya, dels Emirats Àrabs, del Regne Unit, de França
+export function deC(c) {
+  const n = FLAGN(c);
+  if (/^(Emirats|Països|Estats)/.test(n)) return "dels " + n;
+  if (/^(Regne|Japó|Brasil|Paraguai|Uruguai|Marroc|Perú|Xile|Canadà|Qatar|Kuwait|Senegal|Mèxic)/.test(n)) return "del " + n;
+  return /^[AEIOUÀÈÉÍÒÓÚH]/i.test(n) ? "d'" + n : "de " + n;
+}
+function userFacts() {
+  const acc = S.stats.answered ? Math.round(S.stats.correct / S.stats.answered * 100) : 0;
+  const urank = userPoints() > 0 ? playerRank(USER_ID) : null;
+  return { acc, urank, titles: S.titles.length, lvl: level(), age: S.profile.age || null, country: S.profile.country, tourn: S.log.length };
+}
+function aiTitles(id) { return (S.players[id] && S.players[id].titles) || 0; }
+// Missatges de la proposta: per què vol fer parella (edat, nacionalitat, experiència, títols, rànquing…)
+export function offerReasons(id) {
+  const p = PMAP[id], u = userFacts(), rk = playerRank(id), out = [];
+  const myName = S.profile.nick || S.profile.name.split(" ")[0];
+  if (p.c === u.country) out.push(`Som tots dos ${deC(p.c)} ${COUNTRIES[p.c]?.f || ""}: als tornejos de casa el públic ens empenyerà a cada punt.`);
+  else out.push(`Jo soc ${deC(p.c)} ${COUNTRIES[p.c]?.f || ""} i tu ${deC(u.country)} ${COUNTRIES[u.country]?.f || ""}: una parella internacional ven molt i ens obre portes amb els patrocinadors.`);
+  if (!p.age) out.push(rk <= 30 ? `Porto anys competint al màxim nivell i sé com es guanyen els partits igualats.` : `Estic en plena progressió i vull fer un salt amb algú que tingui ambició.`);
+  else if (p.age >= 32) out.push(`Tinc ${p.age} anys i ${Math.max(6, p.age - 18)} temporades al circuit. Jo poso l'experiència i la lectura dels partits; tu, la frescor.`);
+  else if (p.age <= 24) out.push(`Tinc ${p.age} anys i moltes ganes de créixer. Busco un projecte llarg, no una parella d'un sol torneig.`);
+  else out.push(`Estic en el millor moment de la meva carrera (${p.age} anys) i vull aprofitar-lo amb algú que estigui a l'alça.`);
+  if (u.age && p.age) { const d = Math.abs(u.age - p.age); out.push(d <= 3 ? `A més, tenim quasi la mateixa edat (${u.age} i ${p.age}): podem créixer junts molts anys.` : u.age < p.age ? `Tu ets més jove (${u.age}): veterania + joventut és la combinació que millor funciona al pàdel.` : `Tu tens més experiència que jo (${u.age} anys): m'aniria molt bé aprendre al teu costat.`); }
+  if (u.titles) out.push(`Ja tens ${u.titles} títol${u.titles > 1 ? "s" : ""} al circuit. Vull jugar amb algú que sàpiga guanyar finals.`);
+  if (aiTitles(id)) out.push(`Aquesta temporada ja he guanyat ${aiTitles(id)} torneig${aiTitles(id) > 1 ? "s" : ""}: sé el que cal per aixecar trofeus.`);
+  if (u.acc >= 60 && S.stats.answered >= 20) out.push(`Encertes el ${u.acc}% dels punts. Amb aquest cap als Star Points, som molt perillosos.`);
+  if (u.urank && u.urank < rk) out.push(`Tu ets el #${u.urank} i jo el #${rk}: amb tu puc fer el salt al rànquing, i et prometo deixar-m'hi la pell.`);
+  else out.push(`Amb els meus ${fmt(pts(id))} punts, junts entraríem directament als quadres grans, sense passar per la prèvia.`);
+  if (S.partner && pairOf(S.partner)) { const pr = PMAP[S.partner]; out.push(`Sé que jugues amb ${pr.name}, però crec que amb mi tens més recorregut. Pensa-t'ho, ${myName}.`); }
+  return out;
+}
+function offerGoal(id) {
+  const comb = Math.round(((userPoints() || 0) + pts(id)) / 2), rk = playerRank(id);
+  return rk <= 12 ? "classificar-nos per a les Finals de Barcelona" : rk <= 40 || comb > 2500 ? "arribar als quarts dels Majors i lluitar pels P1" : "guanyar un P2 i entrar al top 50";
+}
+export function offerPitch(id) {
+  const p = PMAP[id], name = S.profile.nick || S.profile.name.split(" ")[0];
+  const rs = offerReasons(id);
+  const picks = [rs[rs.length - 1 - (rs.length > 4 ? 1 : 0)], rs[1], rs[0]].filter((v, i, a) => v && a.indexOf(v) === i);
+  return [
+    { me: false, text: `Hola ${name}! Soc ${p.name}${p.nick ? ` («${p.nick}»)` : ""}, ${p.side === "D" ? "drive" : "revés"}, #${playerRank(id)} del món. Et vull proposar una cosa seriosa: jugar junts. 🎾` },
+    { me: false, text: picks.slice(0, 2).join(" ") },
+    { me: false, text: `${picks[2] ? picks[2] + " " : ""}El meu objectiu amb tu: ${offerGoal(id)}. Què me'n dius? Contesta'm aquí o decideix amb ✅ / ❌.` },
+  ];
+}
+// Context per a la IA (rol del jugador)
+export function chatContext(it) {
+  const p = PMAP[it.from], u = userFacts(), uname = S.profile.name;
+  const ph = S.partnerHist[it.from] || { mp: 0, mw: 0, titles: 0 };
+  const base = `Ets ${p.name}${p.nick ? ` (sobrenom: ${p.nick})` : ""}, jugador professional de pàdel ${deC(p.c)}${p.age ? `, ${p.age} anys` : ""}, juga de ${p.side === "D" ? "drive" : "revés"}, número ${playerRank(it.from)} del rànquing FIP del joc (${fmt(pts(it.from))} punts). Parles amb ${uname} (${FLAGN(u.country)}${u.age ? `, ${u.age} anys` : ""}, ${u.urank ? `#${u.urank} del món` : "encara sense rànquing"}, nivell ${u.lvl}, ${u.titles} títols, ${u.acc}% d'encerts). Això és un joc d'estudi ambientat en un circuit de pàdel fictici (Star Point Tour); el personatge no és el jugador real.`;
+  if (it.kind === "steal") return `${base} Ets el company actual de ${uname} (heu jugat ${ph.mp} partits junts, ${ph.mw} victòries, ${ph.titles} títols). ${PMAP[it.suitor].name} (#${playerRank(it.suitor)}) t'ha ofert jugar amb ell i t'ho estàs pensant. Ara mateix la probabilitat que marxis és del ${Math.round(it.pLeave * 100)}%. NO anunciïs encara si et quedes o marxes: digues el que en penses i que t'ho estàs pensant; la decisió la comunicaràs després. ${uname} intenta convèncer-te. Valora els seus arguments amb realisme: el vostre historial, els resultats, la seva ambició i el respecte. Una promesa de diners sense pagar-la no et convenç gaire (si vol pagar una prima, que faci servir el botó de prima). Si et falta al respecte, et molesta.`;
+  if (it.kind === "offer") return `${base} Has escrit a ${uname} per proposar-li formar parella. Els teus motius: ${offerReasons(it.from).join(" ")} Objectiu: ${offerGoal(it.from)}. Respon les seves preguntes i defensa el projecte. Recorda-li que per decidir ha de prémer ✅ (acceptar) o ❌ (rebutjar).`;
+  return `${base} Ets el company actual de ${uname} (heu jugat ${ph.mp} partits junts, ${ph.mw} victòries, ${ph.titles} títols). Xerreu de manera distesa sobre pàdel, els tornejos i l'estudi.`;
+}
+// Respostes locals (sense IA externa): detecta la intenció i respon com el jugador
+const norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export function localReply(it, text) {
+  const t = norm(text), p = PMAP[it.from], name = S.profile.nick || S.profile.name.split(" ")[0];
+  const ph = S.partnerHist[it.from] || { mp: 0, mw: 0, titles: 0 };
+  const has = (re) => re.test(t);
+  let intent = "other";
+  if (has(/(traidor|idiota|imbecil|gilipoll|merda|mierda|capullo|pesat|inutil|cabron|fill de|vete a la)/)) intent = "insult";
+  else if (has(/(si vols marxar|ves-te'n|vete|fes el que vulguis|com vulguis|marxa amb ell|endavant amb ell|que et vagi be|adeu|me da igual|m'es igual)/)) intent = "release";
+  else if (has(/(diner|prima|vibor|pagar|pago|pagare|cobrar|euro|€|sou|dinero|regal)/)) intent = "money";
+  else if (has(/(equip|junts|amist|amic|amigo|lleial|confianc|confia|sempre|famil|juntos|equipo|germa|hermano|projecte|estimo|quedat|queda't|no marxis|no te'n vagis)/)) intent = "loyalty";
+  else if (has(/(guany|titol|campio|final|major|top|ranquing|ranking|millor|ganar|entren|estudi|nivell|p1|p2|punts)/)) intent = "ambition";
+  else if (has(/^(si|vale|ok|d'acord|dacord|fet|accepto|vinga|som-hi|perfecte|endavant|claro|i tant)\b/)) intent = "accept";
+  else if (has(/^(no\b|ni parlar|no gracies|gracies pero|millor no)/)) intent = "reject";
+  else if (has(/(\?|per que|perque|quant|qui |com |quin|quina|on )/)) intent = "question";
+  else if (has(/^(hola|ei|bones|bon dia|hey|que tal|bona tarda|ep)/)) intent = "greet";
+  const r = (arr) => pick(arr);
+  let reply = "", persuasion = 0;
+  if (it.kind === "steal" && it.state === "pending") {
+    const sui = PMAP[it.suitor].name;
+    if (intent === "insult") { persuasion = -0.7; reply = r([`Ostres, ${name}… si em parles així em poses molt fàcil la decisió. 😒`, `No cal parlar així. Ara sí que m'estic plantejant marxar amb ${sui}.`]); }
+    else if (intent === "release") { reply = r([`Gràcies per entendre-ho, de debò. Ens veurem a la pista! 🙏`, `Ets un crack per dir-m'ho així. Sort, ${name}! 🙏`]); }
+    else if (intent === "money") { persuasion = 0.12; reply = r([`Els diners ajuden, no t'enganyaré… però vull veure-ho fet, no només paraules. 💸`, `Una prima? Si de veritat la vols oferir, fes-ho i ho valoraré.`]); }
+    else if (intent === "loyalty") { persuasion = 0.22 + Math.min(0.35, ph.titles * 0.12 + ph.mw * 0.015); reply = ph.titles ? r([`Tens raó… ${ph.titles} títol${ph.titles > 1 ? "s" : ""} junts no s'obliden. Això pesa molt. 💙`, `Hem viscut moltes coses junts. Ho tindré molt en compte.`]) : ph.mw ? r([`Hem guanyat ${ph.mw} partits junts, sí… però encara no hem tocat cap títol.`, `M'agrada el bon rotllo que tenim, però també vull resultats.`]) : r([`Bé… la veritat és que encara no hem fet gaire res junts.`, `Ho entenc, però encara no hem tingut temps de construir res.`]); }
+    else if (intent === "ambition") { persuasion = 0.1 + S.rep / 220 + Math.min(0.2, level() / 80); reply = S.rep > 40 ? r([`Amb el nivell que estàs mostrant… m'ho crec. 💪`, `Si jugues com als últims partits, podem anar molt lluny.`]) : r([`Les paraules estan bé, però necessito veure resultats.`, `Tothom diu que guanyarà… demostra-m'ho a la pista.`]); }
+    else if (intent === "question") { reply = r([`${sui} és el #${playerRank(it.suitor)} del món i em diu que podem entrar directes als quadres grans. És una oferta forta.`, `M'ofereix un projecte per lluitar pels P1 i els Majors. Per això m'ho estic pensant.`]); }
+    else if (intent === "greet") { reply = r([`Ei ${name}. Suposo que ja saps per què t'escric…`, `Hola… tenim una conversa pendent, oi?`]); }
+    else { persuasion = 0.04; reply = r([`Entenc el que dius. Dona'm un moment per pensar-ho.`, `Hmm… no sé, ${name}. Convence'm.`, `D'acord, ho tindré en compte.`]); }
+  } else if (it.kind === "offer" && it.state === "pending") {
+    const reasons = offerReasons(it.from); it.used = it.used || [];
+    const fresh = reasons.find(x => !it.used.includes(x)) || pick(reasons); it.used.push(fresh);
+    if (intent === "insult") { persuasion = -0.6; reply = `Vaja… no esperava aquesta resposta. Si no t'interessa, prem ❌ i ja està.`; }
+    else if (intent === "accept") { reply = `Genial!! 🙌 Doncs prem el ✅ i ho fem oficial ara mateix.`; }
+    else if (intent === "reject") { reply = `Entesos. Si ho tens clar, prem la ❌. Però que sàpigues que la porta queda oberta.`; }
+    else if (intent === "money") { reply = `No et demano res: el fitxatge va de franc. Només vull jugar amb tu.`; }
+    else if (intent === "question" && /(edat|anys|quants anys)/.test(t)) { reply = `${p.age ? `Tinc ${p.age} anys.` : "Prou jove per a molts anys de circuit i prou gran per saber el que vull. 😉"} ${fresh}`; }
+    else if (intent === "question" && /(on|d'on|pais|nacional)/.test(t)) { reply = `Soc ${deC(p.c)} ${COUNTRIES[p.c]?.f || ""}. ${fresh}`; }
+    else if (intent === "question" && /(ranquing|ranking|punts|nivell)/.test(t)) { reply = `Ara mateix soc el #${playerRank(it.from)} amb ${fmt(pts(it.from))} punts. ${fresh}`; }
+    else if (intent === "question" || intent === "other") { reply = fresh; }
+    else if (intent === "greet") { reply = `Ei! ${fresh}`; }
+    else { reply = `${fresh} Pensa-t'ho i decideix amb ✅ o ❌.`; }
+  } else {
+    if (intent === "insult") reply = `Ei, tranquil… mal dia? 😅`;
+    else if (intent === "ambition") reply = r([`Som-hi! El proper torneig el treballem al màxim. 💪`, `Jo hi crec. Tu repassa les errades i jo m'encarrego de la xarxa. 😉`]);
+    else if (intent === "loyalty") reply = r([`Igualment, ${name}! Formem un bon equip. 💙`, `Això és el que m'agrada sentir. Junts! 🤝`]);
+    else if (intent === "question") reply = r([`Bona pregunta… crec que la clau és no regalar punts als Star Points.`, `Doncs mira, jo diria que sí. Però ho veurem a la pista!`]);
+    else if (intent === "greet") reply = r([`Ei ${name}! Tot bé? A punt per al proper torneig? 🎾`, `Hola! Com va l'estudi? 📚`]);
+    else reply = r([`Jaja, totalment. 😄`, `Ho tindré en compte!`, `Molt bé! Ens veiem a l'entrenament.`]);
+  }
+  return { reply, persuasion, intent };
+}
+// Aplica un missatge de l'usuari i la resposta (local o IA) a la conversa
+export function chatTurn(it, text, res) {
+  it.msgs.push({ me: true, text }, { me: false, text: res.reply });
+  it.read = true;
+  const pers = clamp(+res.persuasion || 0, -1, 1);
+  if (it.kind === "steal" && it.state === "pending") {
+    if (res.intent === "release") { it.pLeave = 1; it.args.push("release"); save(); return { decided: true, ...decideSteal(it, true) }; }
+    const cap = res.intent === "money" ? 0.15 : 1;
+    it.pLeave = clamp(it.pLeave - Math.min(cap, pers) * 0.3, 0.03, 0.97);
+    if (["loyalty", "ambition", "money", "insult"].includes(res.intent) || Math.abs(pers) > 0.15) it.args.push("chat");
+    save(); return { done: it.args.length >= 2 };
+  }
+  if (it.kind === "offer" && it.state === "pending") it.interest = (it.interest || 0) + pers;
+  save(); return {};
+}

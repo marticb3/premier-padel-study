@@ -5,6 +5,8 @@ import { COUNTRIES, PLAYERS } from "./data/players.js";
 import { ROUND_NAMES, POINTS, ENTRY_FEE } from "./data/calendar.js";
 import { GLOSSARY } from "./data/glossary.js";
 import * as News from "./news.js";
+import { cutoutPhoto } from "./cutout.js";
+import * as AI from "./ai.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -50,7 +52,7 @@ function avatar(id, cls = "avatar") {
 }
 function cutout(id, extra = "") {
   const u = E.photoURL(id);
-  if (id === E.USER_ID) return u ? `<img class="uimg" src="${u}" alt="">` : `<div class="avatar">${initials(E.S.profile.name)}</div>`;
+  if (id === E.USER_ID) return u ? (E.userIsCut() ? `<img src="${u}" alt="${esc(E.S.profile.name)}">` : `<img class="uimg" src="${u}" alt="">`) : `<div class="avatar">${initials(E.S.profile.name)}</div>`;
   return u ? `<img src="${u}" alt="${esc(E.player(id).name)}" ${extra}>` : `<div class="avatar">${initials(E.player(id).name)}</div>`;
 }
 function pairName(pair) { return `${esc(E.player(pair.d).sur)} / ${esc(E.player(pair.r).sur)}`; }
@@ -154,29 +156,48 @@ function go(where) {
 function onboarding() {
   hubVisible(false); setMode("hub", true);
   const countries = Object.entries(COUNTRIES).sort((a, b) => a[1].n.localeCompare(b[1].n));
-  let photo = null, side = "D";
+  let photo = null, photoCut = null, side = "D";
   const n = show(el(`<div class="overlay onb"><div class="card">
     <div class="logo-big"><div class="s">✦</div><h1>STAR POINT TOUR</h1><p>TEORIA DE L'ENTRENAMENT III · 2N PARCIAL</p></div>
     <p class="mut small" style="text-align:center;margin-top:0">Juga el circuit 2027 contra les parelles reals del rànquing FIP. Cada pregunta encertada és un punt. Al tercer iguals… <b style="color:var(--gold2)">Star Point</b>.</p>
     <label class="f">Nom personal (apareixerà al rànquing)</label><input class="i" id="oName" maxlength="28" placeholder="Ex.: Pol Calvet">
     <label class="f">Sobrenom</label><input class="i" id="oNick" maxlength="24" placeholder="Ex.: El Mur de la Bandeja">
+    <label class="f">Edat (opcional)</label><input class="i" id="oAge" type="number" min="10" max="70" inputmode="numeric" placeholder="Ex.: 21">
     <label class="f">Nacionalitat</label><select class="i" id="oCountry">${countries.map(([k, v]) => `<option value="${k}" ${k === "ESP" ? "selected" : ""}>${v.f} ${v.n}</option>`).join("")}</select>
     <label class="f">Posició a la pista</label>
     <div class="seg" id="oSide"><button data-s="D" class="on">Drive (dreta)</button><button data-s="R">Revés (esquerra)</button></div>
     <p class="note">Si jugues de drive només podràs fitxar companys de revés, i al revés.</p>
     <label class="f">La teva foto (perfil, cartells i F2F)</label>
-    <div class="photo-up"><div class="avatar" id="oAv">?</div><div><input type="file" id="oPhoto" accept="image/*" hidden><button class="btn ghost sm" id="oPhotoBtn">Pujar foto</button><div class="note" style="margin-top:4px">Opcional. Es guarda només al teu mòbil.</div></div></div>
+    <div class="photo-up"><div class="cut-prev" id="oAv"><span>?</span></div><div><input type="file" id="oPhoto" accept="image/*" hidden><button class="btn ghost sm" id="oPhotoBtn">Pujar foto</button><div class="note" id="oPhNote" style="margin-top:4px">Opcional. Es retalla el fons automàticament, com els jugadors. Tot es fa i es guarda només al teu mòbil.</div></div></div>
     <button class="btn block gold" id="oGo" style="margin-top:18px">Començar la carrera</button>
   </div></div>`));
   $$("#oSide button", n).forEach(b => b.onclick = () => { side = b.dataset.s; $$("#oSide button", n).forEach(x => x.classList.toggle("on", x === b)); });
   $("#oPhotoBtn", n).onclick = () => $("#oPhoto", n).click();
-  $("#oPhoto", n).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; photo = await resizePhoto(f); $("#oAv", n).innerHTML = `<img src="${photo}">`; };
+  $("#oPhoto", n).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = await pickPhoto(f, $("#oAv", n), $("#oPhNote", n)); photo = r.photo; photoCut = r.cut; };
   $("#oGo", n).onclick = () => {
     const name = $("#oName", n).value.trim();
     if (name.length < 2) { toast("Escriu el teu nom"); return; }
-    E.newState({ name, nick: $("#oNick", n).value.trim(), country: $("#oCountry", n).value, side, photo });
+    const age = parseInt($("#oAge", n).value, 10);
+    E.newState({ name, nick: $("#oNick", n).value.trim(), country: $("#oCountry", n).value, side, photo, photoCut, age: age >= 10 && age <= 70 ? age : null });
     partnerScreen("first");
   };
+}
+// llegeix la foto sencera (màx. 1000 px) per retallar-ne la persona
+function readFull(file) {
+  return new Promise(res => { const r = new FileReader(); r.onload = () => { const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 1000 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", 0.9)); }; img.src = r.result; }; r.readAsDataURL(file); });
+}
+// puja una foto: versió emmarcada (per si de cas) + retall sense fons
+async function pickPhoto(file, prevEl, noteEl) {
+  const photo = await resizePhoto(file);
+  prevEl.innerHTML = `<img src="${photo}" style="object-fit:cover;width:100%;height:100%">`; prevEl.classList.add("busy");
+  if (noteEl) noteEl.textContent = "Retallant el fons… (la primera vegada pot trigar uns segons)";
+  let cut = null;
+  try { cut = await cutoutPhoto(await readFull(file)); prevEl.innerHTML = `<img src="${cut}">`; if (noteEl) noteEl.textContent = "✓ Fons retallat. Es guarda només al teu mòbil."; }
+  catch (e) { console.warn(e); if (noteEl) noteEl.textContent = "No s'ha pogut retallar el fons (prova una foto on es vegi bé la persona). Es farà servir la foto amb fons."; }
+  prevEl.classList.remove("busy");
+  return { photo, cut };
 }
 function resizePhoto(file) {
   return new Promise(res => {
@@ -198,6 +219,11 @@ function renderChip() {
 }
 function goHub() {
   clear(); hubVisible(true); setMode("hub"); showPlayers(false); renderChip(); music("hub"); News.flush(); updateBadge();
+  if (E.S.profile.photo && !E.S.profile.photoCut && !E.S.profile.cutTried) {
+    E.S.profile.cutTried = true; E.save();
+    cutoutPhoto(E.S.profile.photo).then(cut => { E.S.profile.photoCut = cut; E.save(); renderChip(); toast("✂️ He retallat el fons de la teva foto (ho pots desactivar al perfil)"); }).catch(e => console.warn(e));
+  }
+  setTimeout(notifyPending, 900);
   const S = E.S;
   const cal = E.calendar();
   const cur = S.current ? cal.find(t => t.id === S.current.tid) : null;
@@ -281,7 +307,7 @@ async function drawPoster(cv, t, o = {}) {
       if (!im) return; const left = i === 0;
       const ph = 520 * k, pw = ph * im.width / im.height, px = left ? -30 * k : W - pw + 30 * k, py = H - ph - 230 * k;
       g.save(); g.shadowColor = "rgba(0,0,0,.7)"; g.shadowBlur = 30 * k;
-      if (ids[i] === E.USER_ID) { roundRect(g, px + 60 * k, py + 90 * k, pw * 0.82, ph * 0.82, 30 * k); g.clip(); g.drawImage(im, px + 60 * k, py + 90 * k, pw * 0.82, ph * 0.82); }
+      if (ids[i] === E.USER_ID && !E.userIsCut()) { roundRect(g, px + 60 * k, py + 90 * k, pw * 0.82, ph * 0.82, 30 * k); g.clip(); g.drawImage(im, px + 60 * k, py + 90 * k, pw * 0.82, ph * 0.82); }
       else g.drawImage(im, px, py, pw, ph);
       g.restore();
     });
@@ -528,7 +554,7 @@ async function f2fPoster(me, riv, t, key) {
   const ids = [me.d, me.r, riv.d, riv.r]; const ims = await Promise.all(ids.map(id => loadImg(E.photoURL(id))));
   ims.forEach((im, i) => { if (!im) return; const h = 640, w = h * im.width / im.height; const x = [40, 250, 600, 810][i], y = 300;
     g.save(); g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 30;
-    if (ids[i] === E.USER_ID) { roundRect(g, x, y + 120, 250, 330, 24); g.clip(); g.drawImage(im, x, y + 120, 250, 330); } else g.drawImage(im, x + 115 - w / 2, y, w, h);
+    if (ids[i] === E.USER_ID && !E.userIsCut()) { roundRect(g, x, y + 120, 250, 330, 24); g.clip(); g.drawImage(im, x, y + 120, 250, 330); } else g.drawImage(im, x + 115 - w / 2, y, w, h);
     g.restore(); });
   g.beginPath(); g.arc(540, 620, 110, 0, 7); g.fillStyle = "#062a58"; g.fill(); g.lineWidth = 12; g.strokeStyle = "#2aa8ff"; g.stroke();
   g.fillStyle = "#fff"; g.font = '120px "Bebas Neue"'; g.fillText("VS", 540, 662);
@@ -805,19 +831,22 @@ function profileScreen() {
   $("#prReset", n).onclick = async () => { if (await confirmBox("Reiniciar la carrera?", "S'esborrarà tot el progrés d'aquest dispositiu.", "Esborrar")) { E.resetSave(); location.reload(); } };
 }
 function editProfile() {
-  const S = E.S; let photo = S.profile.photo;
+  const S = E.S; let photo = S.profile.photo, photoCut = S.profile.photoCut || null;
   const n = el(`<div class="overlay onb" style="z-index:40"><div class="card"><div class="title-l">Editar perfil</div>
     <label class="f">Nom</label><input class="i" id="eName" value="${esc(S.profile.name)}" maxlength="28">
     <label class="f">Sobrenom</label><input class="i" id="eNick" value="${esc(S.profile.nick)}" maxlength="24">
     <label class="f">Nacionalitat</label><select class="i" id="eC">${Object.entries(COUNTRIES).sort((a, b) => a[1].n.localeCompare(b[1].n)).map(([k, v]) => `<option value="${k}" ${k === S.profile.country ? "selected" : ""}>${v.f} ${v.n}</option>`).join("")}</select>
-    <label class="f">Foto</label><div class="photo-up"><div class="avatar" id="eAv">${photo ? `<img src="${photo}">` : initials(S.profile.name)}</div><input type="file" id="eF" accept="image/*" hidden><button class="btn ghost sm" id="eFB">Canviar foto</button></div>
+    <label class="f">Edat</label><input class="i" id="eAge" type="number" min="10" max="70" inputmode="numeric" value="${S.profile.age || ""}" placeholder="Opcional">
+    <label class="f">Foto</label><div class="photo-up"><div class="cut-prev" id="eAv">${E.photoURL(E.USER_ID) ? `<img src="${E.photoURL(E.USER_ID)}">` : `<span>${initials(S.profile.name)}</span>`}</div><div><input type="file" id="eF" accept="image/*" hidden><button class="btn ghost sm" id="eFB">Canviar foto</button><div class="note" id="eNote" style="margin-top:4px"></div></div></div>
+    <label class="chk"><input type="checkbox" id="eCut" ${S.profile.cutOn !== false ? "checked" : ""}> Retallar el fons de la foto (com els jugadors)</label>
     <p class="note">La posició (drive/revés) no es pot canviar a mitja carrera perquè condiciona els companys.</p>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost sm" id="eX">Cancel·la</button><button class="btn sm" id="eOk">Desar</button></div></div></div>`);
   $("#app").append(n);
   $("#eFB", n).onclick = () => $("#eF", n).click();
-  $("#eF", n).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; photo = await resizePhoto(f); $("#eAv", n).innerHTML = `<img src="${photo}">`; };
+  $("#eF", n).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = await pickPhoto(f, $("#eAv", n), $("#eNote", n)); photo = r.photo; photoCut = r.cut; };
   $("#eX", n).onclick = () => n.remove();
-  $("#eOk", n).onclick = () => { S.profile.name = $("#eName", n).value.trim() || S.profile.name; S.profile.nick = $("#eNick", n).value.trim(); S.profile.country = $("#eC", n).value; S.profile.photo = photo; E.save(); n.remove(); renderChip(); profileScreen(); };
+  $("#eOk", n).onclick = () => { S.profile.name = $("#eName", n).value.trim() || S.profile.name; S.profile.nick = $("#eNick", n).value.trim(); S.profile.country = $("#eC", n).value; S.profile.photo = photo; S.profile.photoCut = photoCut; S.profile.cutOn = $("#eCut", n).checked; S.profile.cutTried = true;
+    const age = parseInt($("#eAge", n).value, 10); S.profile.age = age >= 10 && age <= 70 ? age : null; E.save(); n.remove(); renderChip(); profileScreen(); };
 }
 
 // ───────── partit ràpid ─────────
@@ -923,13 +952,19 @@ function settingsScreen() {
     <label class="f">Temps per pregunta</label><select class="i" id="sTimer">${[[0, "Sense límit (recomanat per estudiar)"], [60, "60 s"], [45, "45 s"], [30, "30 s"]].map(([v, l]) => `<option value="${v}" ${st.timer == v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <label class="f">Unitats que entren als partits</label>${Object.entries(E.UNITS).map(([k, v]) => `<label class="chk"><input type="checkbox" class="su" value="${k}" ${st.units.includes(k) ? "checked" : ""}> ${k} · ${esc(v)}</label>`).join("")}
     <label class="f">Música</label><label class="chk"><input type="checkbox" id="sMus" ${st.music ? "checked" : ""}> Activar música</label><input type="range" id="sVol" min="0" max="1" step="0.05" value="${st.vol}" style="width:100%">
+    <label class="f">IA als missatges (opcional)</label>
+    <p class="note" style="margin-top:0">Sense clau, els jugadors responen amb el sistema de respostes del joc. Si poses la teva clau de l'API d'Anthropic, respon Claude (${AI.MODEL}) en el rol del jugador. La clau es guarda només en aquest mòbil i només s'envia a api.anthropic.com. Cada missatge té un cost petit al teu compte d'Anthropic.</p>
+    <input class="i" id="sKey" type="password" autocomplete="off" placeholder="sk-ant-…" value="${AI.hasKey() ? "••••••••••••" : ""}">
+    ${AI.hasKey() ? `<button class="btn ghost sm" id="sKeyDel" style="margin-top:6px">Treure la clau</button>` : ""}
     <button class="btn block" id="sSave" style="margin-top:12px">Desar</button>
     <p class="note" style="margin-top:12px">Banc de ${E.QUESTIONS.length} preguntes creades a partir dels apunts del 2n parcial. Dades de jugadors: rànquing FIP real a 14/12/2026. Calendari 2027: dates oficials quan estan anunciades; la resta, previstes.</p></div></div></div>`));
   $("#sBack", n).onclick = goHub;
+  const kd = $("#sKeyDel", n); if (kd) kd.onclick = () => { AI.setKey(""); toast("Clau eliminada"); settingsScreen(); };
   $("#sSave", n).onclick = () => {
     st.format = $("input[name=fmt]:checked", n).value; st.timer = +$("#sTimer", n).value;
     const u = $$(".su:checked", n).map(i => i.value); st.units = u.length ? u : Object.keys(E.UNITS);
-    st.music = $("#sMus", n).checked; st.vol = +$("#sVol", n).value; E.save(); music(st.music ? "bg" : "off"); toast("Desat"); goHub();
+    const kv = $("#sKey", n).value.trim(); if (kv && !kv.startsWith("•")) AI.setKey(kv);
+    st.music = $("#sMus", n).checked; st.vol = +$("#sVol", n).value; E.save(); toast("Desat"); goHub();
   };
 }
 
@@ -946,10 +981,7 @@ function afterEvents() {
   News.flush();
   const nn = (E.S.news || []).length - before;
   if (nn > 0) setTimeout(() => toast(`📰 ${nn} notícia${nn > 1 ? "es" : ""} nova${nn > 1 ? "es" : ""} al circuit`), 600);
-  const st = E.pendingSteal();
-  if (st && !st.notified) { st.notified = true; setTimeout(() => toast(`🚨 Missatge de ${esc(E.player(st.from).name)}: té una oferta!`), 1400); }
-  const of = (E.S.inbox || []).find(i => i.kind === "offer" && i.state === "pending" && !i.notified);
-  if (of) { of.notified = true; setTimeout(() => toast(`💬 ${esc(E.player(of.from).name)} et proposa jugar junts`), 2200); }
+  setTimeout(notifyPending, 1200);
   E.save(); updateBadge();
 }
 const OUT = News.OUTLETS;
@@ -958,7 +990,7 @@ function heroHTML(nw, big = false) {
   const ids = (nw.ids || []).filter(Boolean).slice(0, 2);
   const figs = ids.map((id, i) => {
     const u = E.photoURL(id);
-    if (id === E.USER_ID) return u ? `<img class="nh-u nh-${i}" src="${u}" alt="">` : `<div class="avatar nh-av nh-${i}">${initials(E.S.profile.name)}</div>`;
+    if (id === E.USER_ID) return u ? `<img class="${E.userIsCut() ? "nh-p" : "nh-u"} nh-${i}" src="${u}" alt="">` : `<div class="avatar nh-av nh-${i}">${initials(E.S.profile.name)}</div>`;
     return u ? `<img class="nh-p nh-${i}" src="${u}" alt="" loading="lazy">` : `<div class="avatar nh-av nh-${i}">${initials(E.player(id).name)}</div>`;
   }).join("");
   return `<div class="nhero ${big ? "big" : ""}" style="--oc:${o.color}"><img class="nh-bg" src="assets/img/${nw.bg}.jpg" alt="" loading="lazy"><div class="nh-shade"></div>${figs}
@@ -990,7 +1022,7 @@ function newsScreen(tab = "news") {
     if (!inbox.length) { body.innerHTML = `<div class="card"><p>Cap missatge. Després de cada torneig que juguis, algun jugador et pot proposar fer parella o intentar endur-se el teu company: t'escriurà aquí.</p></div>`; return; }
     body.innerHTML = inbox.map(it => {
       const p = E.player(it.from); const last = it.msgs[it.msgs.length - 1];
-      const st = it.state === "pending" ? `<span class="pill ${it.kind === "steal" ? "lock" : "P1"}">${it.kind === "steal" ? "Urgent" : "Proposta"}</span>` : `<span class="pill">${{ accepted: "Acceptada", rejected: "Rebutjada", expired: "Caducada", left: "Ha marxat", stayed: "Es queda", info: "El teu company" }[it.state] || ""}</span>`;
+      const st = it.state === "pending" ? `<span class="pill ${it.kind === "steal" ? "lock" : "P1"}">${it.kind === "steal" ? "Urgent" : "Vol jugar amb tu"}</span>` : `<span class="pill">${{ accepted: "Acceptada", rejected: "Rebutjada", expired: "Caducada", left: "Ha marxat", stayed: "Es queda", info: "El teu company" }[it.state] || ""}</span>`;
       return `<button class="urow inbox-row ${it.read ? "" : "unread"}" data-id="${it.id}">${avatar(it.from)}<div style="flex:1;min-width:0;text-align:left"><b>${esc(p.name)}</b> ${st}<div class="note ellip">${esc(last.me ? "Tu: " + last.text : last.text)}</div></div></button>`;
     }).join("");
     $$(".inbox-row", body).forEach(b => b.onclick = () => chatScreen(b.dataset.id));
@@ -1009,42 +1041,82 @@ function articleScreen(nw) {
 function chatScreen(id) {
   hubVisible(false);
   const S = E.S; const it = (S.inbox || []).find(x => x.id === id); if (!it) { newsScreen("inbox"); return; }
-  it.read = true; E.save(); updateBadge();
-  const p = E.player(it.from);
-  const n = show(el(`<div class="overlay news-bg chat"><div class="ov-head"><button class="back" id="cBack">←</button>${avatar(it.from)}<div style="flex:1"><h2 style="font-size:26px">${esc(p.name)}</h2><div class="note">#${E.playerRank(it.from)} FIP · ${p.side === "D" ? "drive" : "revés"}${it.kind === "steal" ? " · el teu company" : ""}</div></div></div>
-    <div class="ov-body chat-body" id="cBody"></div><div class="chat-actions" id="cAct"></div></div>`));
+  it.read = true; it.notified = true; E.save(); updateBadge();
+  const p = E.player(it.from); const first = p.name.split(" ")[0];
+  const n = show(el(`<div class="overlay news-bg chat"><div class="ov-head"><button class="back" id="cBack">←</button>${avatar(it.from)}<div style="flex:1;min-width:0"><h2 style="font-size:26px">${esc(p.name)}</h2><div class="note">${COUNTRIES[p.c]?.f || ""} ${p.age ? p.age + " anys · " : ""}#${E.playerRank(it.from)} FIP · ${p.side === "D" ? "drive" : "revés"}${it.kind === "steal" || it.from === S.partner ? " · el teu company" : ""}</div></div></div>
+    <div class="ov-body chat-body" id="cBody"></div>
+    <div class="chat-actions" id="cAct"></div>
+    <form class="chat-input" id="cForm"><input id="cText" autocomplete="off" maxlength="300" placeholder="Escriu a ${esc(first)}…"><button class="send" aria-label="Enviar">➤</button></form>
+    <div class="chat-ai">${AI.hasKey() ? "🤖 Respostes generades amb IA (Claude) en el rol del jugador. No són del jugador real." : "💬 Respostes automàtiques del joc en el rol del jugador. Pots activar la IA a Opcions."}</div></div>`));
   $("#cBack", n).onclick = () => newsScreen("inbox");
+  let busy = false;
   const render = () => {
-    $("#cBody", n).innerHTML = it.msgs.map(m => `<div class="bub ${m.me ? "me" : "them"}">${esc(m.text)}</div>`).join("") + (it.kind === "steal" && it.state === "pending" ? `<div class="chat-hint">${esc(E.player(it.suitor).name)} (#${E.playerRank(it.suitor)}) li ofereix jugar junts. Tens ${2 - it.args.length} argument${2 - it.args.length === 1 ? "" : "s"} per convèncer-lo.</div>` : "");
+    const body = $("#cBody", n);
+    body.innerHTML = it.msgs.map(m => `<div class="bub ${m.me ? "me" : "them"}">${esc(m.text)}</div>`).join("")
+      + (it.kind === "steal" && it.state === "pending" ? `<div class="chat-hint">${esc(E.player(it.suitor).name)} (#${E.playerRank(it.suitor)}) li ofereix jugar junts. Convence'l: escriu-li o fes servir un dels arguments. Et queden ${Math.max(0, 2 - it.args.length)} intent${2 - it.args.length === 1 ? "" : "s"} abans que decideixi.</div>` : "")
+      + (busy ? `<div class="bub them typing-b"><i></i><i></i><i></i></div>` : "");
     const act = $("#cAct", n); act.innerHTML = "";
     if (it.state === "pending" && it.kind === "offer") {
       const cu = E.partnerReq(it.from);
-      act.innerHTML = `<div class="note" style="margin-bottom:6px">Si acceptes, deixes ${S.partner ? esc(E.player(S.partner).name) : "la teva situació actual"} i jugues amb ${esc(p.name)}${cu.cost ? ` (sense pagar el fitxatge de ${E.fmt(cu.cost)} ${E.CURRENCY})` : ""}.</div><div class="row"><button class="btn sm" id="cYes">✅ Acceptar</button><button class="btn ghost sm" id="cNo">Rebutjar</button></div>`;
-      $("#cYes", n).onclick = async () => { const log = E.answerOffer(it, true); News.flush(); render(); if (log) await marketModal(log); renderChip(); };
+      act.innerHTML = `<div class="note" style="text-align:center">Jugar amb ${esc(p.name)}${S.partner ? ` vol dir deixar ${esc(E.player(S.partner).name)}` : ""}${cu.cost ? ` · fitxatge gratis (val ${E.fmt(cu.cost)} ${E.CURRENCY})` : ""}.</div>
+        <div class="yn"><button class="yn-b no" id="cNo" aria-label="Rebutjar">✕</button><button class="yn-b yes" id="cYes" aria-label="Acceptar">✓</button></div>
+        <div class="yn-l"><span>Rebutjar</span><span>Acceptar</span></div>`;
+      $("#cYes", n).onclick = async () => { const log = E.answerOffer(it, true); News.flush(); render(); renderChip(); toast(`🤝 Ja jugues amb ${esc(p.name)}!`); if (log) await marketModal(log); };
       $("#cNo", n).onclick = () => { E.answerOffer(it, false); render(); };
     } else if (it.state === "pending" && it.kind === "steal") {
+      const chips = el(`<div class="chips"></div>`);
       for (const [k, a] of Object.entries(E.RETAIN_ARGS)) {
         if (it.args.includes(k)) continue;
-        const b = el(`<button class="btn ghost sm chat-opt">${esc(k === "money" ? `◆ Et dono ${E.retainBonus(it)} ${E.CURRENCY} de prima perquè et quedis` : a.label)}</button>`);
-        b.onclick = async () => {
-          const r = E.retainArg(it, k);
-          if (r.error) { toast(r.error); return; }
-          render();
-          if (r.decided) { News.flush(); afterDecision(); return; }
-          if (r.done) { act.innerHTML = `<div class="typing">${esc(p.name.split(" ")[0])} està escrivint…</div>`; await sleep(1400); const d = E.decideSteal(it); News.flush(); render(); afterDecision(d); }
-        };
-        act.append(b);
+        const b = el(`<button class="chip">${esc(k === "money" ? `◆ Prima de ${E.retainBonus(it)} ${E.CURRENCY}` : a.label)}</button>`);
+        b.onclick = async () => { if (busy) return; const r = E.retainArg(it, k); if (r.error) { toast(r.error); return; } render(); await maybeDecide(r); };
+        chips.append(b);
       }
-      if (it.args.length) { const b = el(`<button class="btn sm chat-opt">Esperar la seva resposta</button>`); b.onclick = async () => { act.innerHTML = `<div class="typing">${esc(p.name.split(" ")[0])} està escrivint…</div>`; await sleep(1200); const d = E.decideSteal(it); News.flush(); render(); afterDecision(d); }; act.append(b); }
+      act.append(chips);
     } else if (it.state === "left") {
       act.innerHTML = `<button class="btn gold block" id="cNew">Buscar un nou company</button>`; $("#cNew", n).onclick = () => partnerScreen("manage");
     }
-    requestAnimationFrame(() => { const b = $("#cBody", n); b.scrollTop = b.scrollHeight; });
+    requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+  };
+  const maybeDecide = async (r) => {
+    if (r.decided) { News.flush(); render(); afterDecision(); return; }
+    if (r.done) { busy = true; render(); await sleep(1500); busy = false; E.decideSteal(it); News.flush(); render(); afterDecision(); }
   };
   const afterDecision = () => { renderChip(); updateBadge(); toast(it.state === "left" ? `💔 ${esc(p.name)} ha marxat amb ${esc(E.player(it.suitor).name)}` : `💪 ${esc(p.name)} es queda amb tu!`); };
+  $("#cForm", n).onsubmit = async (ev) => {
+    ev.preventDefault(); if (busy) return;
+    const inp = $("#cText", n); const text = inp.value.trim(); if (!text) return; inp.value = "";
+    it.msgs.push({ me: true, text, tmp: true }); busy = true; render();
+    let res = null;
+    if (AI.hasKey()) { try { res = await AI.aiReply(E.chatContext(it), it.msgs.filter(m => !m.tmp), text); } catch (e) { console.warn(e); toast("La IA no ha respost; responc amb el mode del joc"); } }
+    if (!res) { await sleep(700 + Math.random() * 900); res = E.localReply(it, text); }
+    it.msgs = it.msgs.filter(m => !m.tmp); busy = false;
+    const r = E.chatTurn(it, text, res); render();
+    await maybeDecide(r);
+  };
   render();
+}
+// notificació tipus mòbil a dalt de la pantalla
+let pushQ = [], pushOn = false;
+function notifyBanner(it) { pushQ.push(it); if (!pushOn) nextPush(); }
+function nextPush() {
+  const it = pushQ.shift(); if (!it) { pushOn = false; return; } pushOn = true;
+  const p = E.player(it.from);
+  const txt = it.kind === "offer" ? `<b>${esc(p.name)}</b> vol jugar amb tu! 🎾` : it.kind === "steal" ? `<b>${esc(p.name)}</b>: «Tinc una oferta de ${esc(E.player(it.suitor).name)}…» 😬` : `<b>${esc(p.name)}</b> t'ha escrit`;
+  const b = el(`<button class="push"><span class="push-av">${avatar(it.from)}</span><span class="push-t"><span class="push-k">💬 MISSATGES · ara</span><span>${txt}</span></span></button>`);
+  document.body.append(b);
+  requestAnimationFrame(() => b.classList.add("in"));
+  let gone = false; const close = () => { if (gone) return; gone = true; b.classList.remove("in"); setTimeout(() => { b.remove(); nextPush(); }, 450); };
+  b.onclick = () => { gone = true; b.remove(); pushQ = []; pushOn = false; chatScreen(it.id); };
+  setTimeout(close, 5500);
+  try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+}
+function notifyPending() {
+  if (!E.S) return;
+  const list = (E.S.inbox || []).filter(i => i.state === "pending" && !i.notified);
+  list.slice(0, 3).forEach(it => { it.notified = true; notifyBanner(it); });
+  if (list.length) E.save();
 }
 
 // exposa per a proves
-window.__spt = { E, News, newsScreen, chatScreen, goHub, drawScreen, globeScreen, rankingScreen, profileScreen, trophyScreen, partnerScreen, quickScreen, examSetup, reviewScreen, settingsScreen };
+window.__spt = { E, News, AI, newsScreen, chatScreen, notifyBanner, goHub, drawScreen, globeScreen, rankingScreen, profileScreen, trophyScreen, partnerScreen, quickScreen, examSetup, reviewScreen, settingsScreen };
 window.addEventListener("resize", () => { if (globe && globe.running) globe.resize(); });

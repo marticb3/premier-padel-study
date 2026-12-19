@@ -149,11 +149,19 @@ Quan fitxes un jugador, el seu company queda sol i es reorganitza en cascada:
 - Es guarden les 140 últimes. El botó mostra el nombre de notícies i missatges pendents.
 
 ### 3.11 Missatges i mercat amb l'usuari (pestanya Missatges)
+- **Xat lliure**: a qualsevol conversa pots escriure. El jugador respon en el seu rol:
+  - per defecte amb el sistema de respostes del joc (detecta lleialtat, diners, ambició, deixar-lo marxar, insults, preguntes, salutacions…);
+  - opcionalment amb IA real (Claude, model `claude-haiku-5-5`) si l'usuari posa la seva clau de l'API d'Anthropic a Opcions. La clau es guarda només al dispositiu (`localStorage`, clau `spt_ai_key`) i només s'envia a api.anthropic.com. Si la IA falla, respon el sistema del joc.
+  - En un intent de robatori, cada missatge que convenç (o molesta) mou la probabilitat que el company marxi; després de 2 intents (missatges o arguments) decideix.
+- **Propostes**: arriba una notificació a dalt («X vol jugar amb tu!») i, al xat, el jugador explica per què vol fer el projecte segons edat, nacionalitat, experiència, títols, rànquing i encert de l'usuari, amb un objectiu concret. Es decideix amb dos botons: ✓ verd (acceptar) i ✕ vermell (rebutjar). La primera proposta arriba segur després del primer torneig jugat.
 - Després de cada torneig hi ha rumors (0–2 nous; 62 % s'oficialitzen al torneig següent, la resta es desmenteixen) i, si l'usuari ha jugat:
   - **Proposta de parella** (probabilitat 0,42 + reputació): un jugador del costat contrari t'escriu. Acceptar = jugar amb ell sense pagar el fitxatge (el teu company actual queda lliure i es recol·loca). Rebutjar = no passa res. Caduca al torneig següent.
   - **Intent de robatori** (18 %, més si has caigut aviat): un jugador del teu mateix costat vol el teu company. El company t'escriu avisant-te. Pots fer servir **2 arguments** (som un equip / prima en Víbores / ambició / deixar-lo marxar) que modifiquen la probabilitat que marxi segons el vostre historial, la teva reputació i el teu nivell. Després ell decideix.
 - Si el company marxa, et quedes sense parella (avís al hub) i n'has de triar un abans del proper torneig. No et pots inscriure amb un robatori pendent.
 - Cada moviment genera la seva notícia (rumor → oficial / desmentit / «¡SE ROMPE! 💔»).
+
+### 3.12 Foto de l'usuari
+En pujar la foto (inici o perfil) es retalla el fons automàticament al mòbil amb MediaPipe Selfie Segmentation (Google, Apache 2.0, a `vendor/mediapipe`, ≈6 MB que només es baixen quan es retalla). Es refina la vora amb un filtre guiat i es conserva només la persona. Surt sense fons com els jugadors (F2F, celebració, cartells, notícies). Es pot desactivar al perfil. Si ja hi havia una foto, es retalla sola una vegada. També es pot indicar l'edat (opcional), que fan servir les propostes.
 
 ## 4. Dades reals utilitzades
 
