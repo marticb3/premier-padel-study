@@ -36,7 +36,7 @@ git push -u origin main
 S'obre a pantalla completa i, un cop carregat, funciona sense connexió. La partida es desa al dispositiu (sense comptes). Des del Perfil pots **exportar/importar** la partida per passar-la a un altre dispositiu.
 
 ## Actualitzar
-- Preguntes: `js/data/questions_a.js`, `questions_b.js`, `questions_c.js` (format: `[unitat, dificultat, pregunta, [correcta, 3 incorrectes], explicació]`).
+- Preguntes: edita `tools/questions/uN.mjs` i executa `node tools/questions/build.mjs` (vegeu SCOPE.md §5).
 - Jugadors i parelles: `js/data/players.js` (fotos a `assets/players/NOM.webp`, retallades amb fons transparent).
 - Calendari i punts: `js/data/calendar.js` (trofeus a `assets/trophies/`).
 - Després de canviar fitxers, puja a `CACHE` el número de versió a `sw.js` (p. ex. `spt-v3`) perquè els mòbils descarreguin la versió nova.

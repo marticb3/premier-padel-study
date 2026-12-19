@@ -3,6 +3,7 @@ import { initCourt, setMode, showPlayers, setFaces, playPoint } from "./court3d.
 import { Globe } from "./globe3d.js";
 import { COUNTRIES, PLAYERS } from "./data/players.js";
 import { ROUND_NAMES, POINTS, ENTRY_FEE } from "./data/calendar.js";
+import { GLOSSARY } from "./data/glossary.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -60,6 +61,70 @@ function confirmBox(title, msg, okTxt = "D'acord", cancelTxt = "Cancel·la") {
     n.querySelector("[data-o]").onclick = () => { n.remove(); res(true); };
     document.querySelector("#app").append(n);
   });
+}
+
+
+// ───────── sigles clicables, raonament de cada opció i retall dels apunts ─────────
+const ACR_KEYS = Object.keys(GLOSSARY).sort((a, b) => b.length - a.length);
+const ACR_RE = new RegExp(`(?<![\\p{L}\\d])(${ACR_KEYS.map(k => k.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(?![\\p{L}\\d])`, "gu");
+const STOP = new Set(["de","del","dels","la","les","el","els","i","a","al","en","amb","per","que","un","una","o","l","d","s","és","màxima","màxim"]);
+const words = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(w => w.length > 3 && !STOP.has(w));
+// No enllacem una sigla si la seva definició donaria la resposta
+function giveaway(acr, q) {
+  const qt = (q.q || "").toLowerCase();
+  const a = acr.toLowerCase();
+  if (new RegExp(`(què|que) (vol dir|volen dir|significa|signifiquen|és|són)[^?]*\\b${a.replace(/[^a-z0-9₂]/g, ".")}\\b`, "i").test(qt)) return true;
+  const def = new Set(words(GLOSSARY[acr]));
+  const corr = words(q.o ? q.o[0] : "");
+  if (!corr.length) return false;
+  const hit = corr.filter(w => def.has(w)).length;
+  return hit >= 2 || hit / corr.length >= 0.5;
+}
+function gloss(text, q) {
+  const safe = esc(text);
+  return safe.replace(ACR_RE, (m) => giveaway(m, q) ? m : `<span class="acr" data-acr="${esc(m)}" role="button" tabindex="0">${m}</span>`);
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest(".acr");
+  const old = document.querySelector(".acr-pop");
+  if (!a) { if (old && !e.target.closest(".acr-pop")) old.remove(); return; }
+  e.stopPropagation(); e.preventDefault();
+  if (old) old.remove();
+  const k = a.dataset.acr;
+  const pop = el(`<div class="acr-pop"><b>${esc(k)}</b> ${esc(GLOSSARY[k] || "")}</div>`);
+  document.body.append(pop);
+  const r = a.getBoundingClientRect();
+  const pw = Math.min(300, window.innerWidth - 20);
+  pop.style.width = pw + "px";
+  pop.style.left = Math.max(10, Math.min(window.innerWidth - pw - 10, r.left + r.width / 2 - pw / 2)) + "px";
+  const below = r.bottom + 8, ph = pop.offsetHeight;
+  pop.style.top = (below + ph > window.innerHeight - 10 ? r.top - ph - 8 : below) + "px";
+}, true);
+// Retall de la pàgina dels apunts amb el tros marcat
+function notesHTML(q) {
+  if (!q.r) return "";
+  const [p, c0, c1, h0, h1, h2, h3] = q.r; const H = c1 - c0;
+  const X0 = 50, X1 = 566, XW = X1 - X0; // retallem els marges laterals de la pàgina
+  const hl = `left:${((h0 - X0) / XW * 100).toFixed(2)}%;width:${((h2 - h0) / XW * 100).toFixed(2)}%;top:${((h1 - c0) / H * 100).toFixed(2)}%;height:${((h3 - h1) / H * 100).toFixed(2)}%`;
+  return `<div class="notes"><div class="notes-h"><span>📖 Als apunts · pàgina ${p}</span><button class="notes-full" data-p="${p}" data-hl="${[h0, h1, h2, h3].join(",")}">Veure pàgina ↗</button></div>
+    <div class="notes-crop" style="aspect-ratio:${XW}/${H}"><img src="assets/apunts/p${String(p).padStart(2, "0")}.webp" alt="Apunts, pàgina ${p}" style="width:${(612 / XW * 100).toFixed(3)}%;max-width:none;margin-left:-${(X0 / XW * 100).toFixed(3)}%;margin-top:-${(c0 / XW * 100).toFixed(3)}%" loading="lazy"><i class="hl" style="${hl}"></i></div></div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".notes-full"); if (!b) return;
+  const p = +b.dataset.p; const [h0, h1, h2, h3] = b.dataset.hl.split(",").map(Number);
+  const v = el(`<div class="overlay page-view" style="z-index:70"><div class="ov-head"><button class="back">✕</button><h2>Apunts · p. ${p}</h2></div><div class="ov-body"><div class="page-wrap"><img src="assets/apunts/p${String(p).padStart(2, "0")}.webp" alt=""><i class="hl" style="left:${h0 / 612 * 100}%;top:${h1 / 792 * 100}%;width:${(h2 - h0) / 612 * 100}%;height:${(h3 - h1) / 792 * 100}%"></i></div></div></div>`);
+  v.querySelector(".back").onclick = () => v.remove();
+  $("#app").append(v);
+  requestAnimationFrame(() => setTimeout(() => v.querySelector(".hl").scrollIntoView({ block: "center", inline: "center" }), 120));
+});
+// Correcció: per què cada opció és bona o dolenta
+function explainHTML(q, chosen, outcome) {
+  const head = outcome === "c" ? `<div class="ex-head ok">✅ Correcte!</div>` : outcome === "b" ? `<div class="ex-head">○ En blanc · 0 punts a l'examen</div>` : `<div class="ex-head bad">❌ Incorrecte · −0,33 a l'examen</div>`;
+  const rows = q.opts.map((o, j) => {
+    const ok = j === q.correct, mine = j === chosen;
+    return `<div class="ex-row ${ok ? "ok" : mine ? "bad" : ""}"><div class="ex-o"><span class="ex-i">${ok ? "✓" : "✗"}</span><b>${"ABCD"[j]}.</b> ${gloss(o, q)}${mine && !ok ? ` <em>(la teva)</em>` : ""}</div><div class="ex-w">${ok ? "<b>Per què és correcta:</b> " : "<b>Per què no:</b> "}${esc(q.whys[j])}</div></div>`;
+  }).join("");
+  return `<div class="explain">${head}${rows}${notesHTML(q)}</div>`;
 }
 
 // ───────── arrencada ─────────
@@ -492,8 +557,8 @@ function matchScreen(um, opts = {}) {
     const w = $("#qWrap", n);
     w.innerHTML = `${S.settings.timer ? `<div class="timer"><i id="tBar"></i></div>` : ""}<div class="qcard ${star ? "star" : ""}">
       <div class="qmeta"><span>${star ? "★ STAR POINT · " : ""}${q.u} · ${esc(E.UNITS[q.u])}</span><span class="dots">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= dots ? "on" : ""}"></i>`).join("")}</span></div>
-      <div class="qtext">${esc(q.q)}</div>
-      <div class="opts">${q.opts.map((o, i) => `<button class="opt" data-i="${i}"><span class="k">${"ABCD"[i]}</span><span>${esc(o)}</span></button>`).join("")}</div>
+      <div class="qtext">${gloss(q.q, q)}</div>
+      <div class="opts">${q.opts.map((o, i) => `<button class="opt" data-i="${i}"><span class="k">${"ABCD"[i]}</span><span>${gloss(o, q)}</span></button>`).join("")}</div>
       <div id="qFoot"></div></div>
       <div class="qactions"><button class="btn ghost sm" id="qBlank" ${ms.lets >= 2 ? "disabled" : ""}>En blanc (${2 - ms.lets})</button><span class="small" style="text-shadow:0 1px 4px #000">✓ ${ms.c} · ✗ ${ms.w} · ○ ${ms.b}</span></div>`;
     $$(".opt", w).forEach(b => b.onclick = () => answer(+b.dataset.i));
@@ -512,7 +577,8 @@ function matchScreen(um, opts = {}) {
     if (outcome === "b") {
       ms.lets++;
       $$(".opt", w).forEach((b, j) => { b.classList.add(j === q.correct ? "ok" : "dim"); b.disabled = true; });
-      $("#qFoot", w).innerHTML = `<div class="qexp"><b>En blanc (0 punts a l'examen).</b> ${esc(q.e)}</div><button class="btn block sm" style="margin-top:8px" id="qNext">Següent pregunta</button>`;
+      $(".opts", w).classList.add("hidden");
+      $("#qFoot", w).innerHTML = `${explainHTML(q, -1, "b")}<button class="btn block sm" style="margin-top:8px" id="qNext">Següent pregunta</button>`;
       $("#qNext", w).onclick = nextQ; renderSB(); return;
     }
     $$(".opt", w).forEach((b, j) => { b.disabled = true; if (j === q.correct) b.classList.add("ok"); else if (j === i) b.classList.add("bad"); else b.classList.add("dim"); });
@@ -529,7 +595,9 @@ function matchScreen(um, opts = {}) {
     else if (ev.tiebreak) banner("TIE-BREAK");
     else if (ev.deuce) banner(`IGUALS · ${ev.deuce}/3`);
     const done = score.done;
-    $("#qFoot", w).innerHTML = `<div class="qexp">${outcome === "c" ? "✅ <b>Correcte!</b> " : "❌ <b>Incorrecte (−0,33 a l'examen).</b> "}${esc(q.e)}</div><button class="btn block sm" style="margin-top:8px" id="qNext">${done ? "Veure resultat" : "Continuar"}</button>`;
+    $(".opts", w).classList.add("hidden");
+    $("#qFoot", w).innerHTML = `${explainHTML(q, i, outcome)}<button class="btn block sm" style="margin-top:8px" id="qNext">${done ? "Veure resultat" : "Continuar"}</button>`;
+    $(".qcard", w).scrollTop = 0; $(".qcard", w).classList.add("answered");
     $("#qNext", w).onclick = () => done ? finish(score.winner) : nextQ();
     if (outcome === "c" && !done) setTimeout(() => { if (answered && $("#qNext", n)) { /* auto */ } }, 0);
     E.save();
@@ -769,7 +837,7 @@ function examRun(units) {
   const tick = setInterval(() => { const ms = end - Date.now(); if (ms <= 0) { clearInterval(tick); grade(); return; } const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; $("#xT", n).textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`; }, 500);
   const render = () => {
     const q = qs[i];
-    $("#xQ", n).innerHTML = `<div class="qcard"><div class="qmeta"><span>Pregunta ${i + 1}/${qs.length} · ${q.u}</span><span>${esc(E.UNITS[q.u])}</span></div><div class="qtext">${esc(q.q)}</div><div class="opts">${q.opts.map((o, j) => `<button class="opt ${ans[i] === j ? "ok" : ""}" data-j="${j}"><span class="k">${"ABCD"[j]}</span><span>${esc(o)}</span></button>`).join("")}</div>
+    $("#xQ", n).innerHTML = `<div class="qcard"><div class="qmeta"><span>Pregunta ${i + 1}/${qs.length} · ${q.u}</span><span>${esc(E.UNITS[q.u])}</span></div><div class="qtext">${gloss(q.q, q)}</div><div class="opts">${q.opts.map((o, j) => `<button class="opt ${ans[i] === j ? "sel" : ""}" data-j="${j}"><span class="k">${"ABCD"[j]}</span><span>${gloss(o, q)}</span></button>`).join("")}</div>
       <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn ghost sm" id="xPrev" ${i ? "" : "disabled"}>←</button><button class="btn ghost sm" id="xBl">Deixar en blanc</button><button class="btn sm" id="xNext">${i < qs.length - 1 ? "→" : "Entregar"}</button></div></div>`;
     $$(".opt", n).forEach(b => b.onclick = () => { ans[i] = +b.dataset.j; render(); });
     $("#xPrev", n).onclick = () => { i--; render(); };
@@ -788,7 +856,7 @@ function examRun(units) {
     const g = E.examGrade(c, w, qs.length); E.S.vibores += Math.round(g * 8); E.save();
     show(el(`<div class="overlay fip-bg"><div class="ov-head"><button class="back" onclick="">←</button><h2>RESULTAT</h2></div><div class="ov-body">
       <div class="card" style="text-align:center"><div class="grade" style="font-size:72px">${g.toFixed(2)}<small>/10</small></div><p>✓ ${c} · ✗ ${w} (−${(w / 3).toFixed(2)}) · ○ ${b}</p><p class="small mut">+${Math.round(g * 8)} ${E.CURRENCY}</p></div>
-      <div class="sect">Correcció</div>${qs.map((q, k) => { const o = ans[k] === null ? "b" : ans[k] === q.correct ? "c" : "w"; return `<div class="card" style="margin-bottom:8px"><div class="small mut">${k + 1}. ${q.u} · ${o === "c" ? "✅" : o === "w" ? "❌" : "○ en blanc"}</div><b>${esc(q.q)}</b><div class="small" style="margin-top:4px">Correcta: <b style="color:var(--ok)">${esc(q.opts[q.correct])}</b>${o === "w" ? `<br>La teva: <span style="color:var(--bad)">${esc(q.opts[ans[k]])}</span>` : ""}</div><div class="note" style="margin-top:4px">${esc(q.e)}</div></div>`; }).join("")}
+      <div class="sect">Correcció</div>${qs.map((q, k) => { const o = ans[k] === null ? "b" : ans[k] === q.correct ? "c" : "w"; return `<div class="qcard static" style="margin-bottom:10px"><div class="qmeta"><span>${k + 1}. ${q.u} · ${esc(E.UNITS[q.u])}</span></div><div class="qtext">${gloss(q.q, q)}</div>${explainHTML(q, ans[k] === null ? -1 : ans[k], o)}</div>`; }).join("")}
       <button class="btn block" id="xHome">Tornar</button></div></div>`));
     $(".back", screen).onclick = goHub; $("#xHome", screen).onclick = goHub;
   }
@@ -801,7 +869,7 @@ function reviewScreen() {
   const ids = Object.entries(S.wrongQ).sort((a, b) => b[1] - a[1]).map(([id]) => E.QUESTIONS[+id]).filter(Boolean);
   const n = show(el(`<div class="overlay fip-bg"><div class="ov-head"><button class="back" id="vBack">←</button><h2>REPÀS D'ERRADES</h2>${ids.length ? `<button class="btn sm" id="vPlay">Practicar</button>` : ""}</div><div class="ov-body">
     <p class="small mut" style="margin-top:0">Les preguntes que falles surten més sovint als partits (repetició espaiada) fins que les encertes.</p>
-    ${ids.length ? ids.map(q => `<div class="card" style="margin-bottom:8px"><div class="small mut">${q.u} · ${esc(E.UNITS[q.u])} · fallada ${S.wrongQ[q.id]}×</div><b>${esc(q.q)}</b><div class="small" style="margin-top:4px">✅ ${esc(q.o[0])}</div><div class="note" style="margin-top:4px">${esc(q.e)}</div></div>`).join("") : `<div class="card"><p>Cap errada pendent. 💪</p></div>`}
+    ${ids.length ? ids.map(q0 => { const q = { ...q0, opts: q0.o, whys: q0.w, correct: 0 }; return `<div class="qcard static" style="margin-bottom:10px"><div class="qmeta"><span>${q.u} · ${esc(E.UNITS[q.u])}</span><span>fallada ${S.wrongQ[q.id]}×</span></div><div class="qtext">${gloss(q.q, q)}</div>${explainHTML(q, -2, "c").replace('<div class="ex-head ok">✅ Correcte!</div>', "")}</div>`; }).join("") : `<div class="card"><p>Cap errada pendent. 💪</p></div>`}
   </div></div>`));
   $("#vBack", n).onclick = goHub;
   const p = $("#vPlay", n); if (p) p.onclick = () => drill(ids);
@@ -813,11 +881,12 @@ function drill(list) {
   const render = () => {
     if (i >= qs.length) { reviewScreen(); toast("Ronda de repàs acabada"); return; }
     const q = qs[i];
-    $("#dQ", n).innerHTML = `<div class="qcard"><div class="qmeta"><span>${i + 1}/${qs.length} · ${q.u}</span></div><div class="qtext">${esc(q.q)}</div><div class="opts">${q.opts.map((o, j) => `<button class="opt" data-j="${j}"><span class="k">${"ABCD"[j]}</span><span>${esc(o)}</span></button>`).join("")}</div><div id="dF"></div></div>`;
+    $("#dQ", n).innerHTML = `<div class="qcard"><div class="qmeta"><span>${i + 1}/${qs.length} · ${q.u}</span></div><div class="qtext">${gloss(q.q, q)}</div><div class="opts">${q.opts.map((o, j) => `<button class="opt" data-j="${j}"><span class="k">${"ABCD"[j]}</span><span>${gloss(o, q)}</span></button>`).join("")}</div><div id="dF"></div></div>`;
     $$(".opt", n).forEach(b => b.onclick = () => {
       const j = +b.dataset.j; const o = j === q.correct ? "c" : "w"; E.recordAnswer(q, o); E.save();
       $$(".opt", n).forEach((x, k) => { x.disabled = true; x.classList.add(k === q.correct ? "ok" : k === j ? "bad" : "dim"); });
-      $("#dF", n).innerHTML = `<div class="qexp">${esc(q.e)}</div><button class="btn block sm" style="margin-top:8px" id="dN">Següent</button>`;
+      $(".opts", n).classList.add("hidden");
+      $("#dF", n).innerHTML = `${explainHTML(q, j, o)}<button class="btn block sm" style="margin-top:8px" id="dN">Següent</button>`;
       $("#dN", n).onclick = () => { i++; render(); };
     });
   };

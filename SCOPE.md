@@ -158,9 +158,19 @@ Dates **previstes** (calcades del 2026 fins a l'anunci oficial): Riyadh P1, Canc
 Per actualitzar-lo: `js/data/calendar.js`.
 
 ## 5. Contingut d'estudi
-- **430 preguntes** a `js/data/questions_*.js`, de les unitats U1–U9 dels apunts: LTAD, Overreaching/OT/Recovery, Tschiene i Badillo, Off season, Pretemporada, Coadjuvant i força, Resistència en esports col·lectius, Cas perxa i Cas eslàlom.
-- Cada pregunta: unitat, dificultat (1–5), 4 opcions i explicació. S'inclouen les «trampes» marcades als apunts (p. ex. frontera NFOR/OTS de 2 mesos vs 1 mes de la infografia, el fàrtlek a la taula de resistència específica, les càries com a possible pregunta).
-- Modes: **Circuit**, **Partit ràpid**, **Simulacre d'examen** (20 preguntes, 60 min, −0,33), **Repàs d'errades**.
+- **473 preguntes** (`js/data/questions.js`, generat des de `tools/questions/u1…u9.mjs`) de les unitats U1–U9: LTAD, Overreaching/OT/Recovery, Tschiene i Badillo, Off season, Pretemporada, Coadjuvant i força, Resistència en esports col·lectius, Cas perxa i Cas eslàlom.
+- **58 casos pràctics** (futbol, handbol, bàsquet…) marcats com a aplicats; surten una mica més sovint als partits.
+- Cada pregunta té: unitat, dificultat (1–5), 4 opcions, **el raonament de cada opció** (per què la correcta és correcta i per què cada incorrecta no ho és) i una **referència als apunts**.
+- **Correcció**: en respondre es mostren les 4 opcions amb ✓/✗ i el seu raonament, i un **retall de la pàgina dels apunts** amb el tros marcat en groc (si hi ha un gràfic o una taula al costat, s'inclou al retall). «Veure pàgina» obre la pàgina sencera ampliada.
+- **Sigles clicables**: les sigles (PHV, NFOR, HRV, VCCE, EME…) es poden tocar per veure què volen dir. El glossari (`js/data/glossary.js`) només dona el significat, i **no s'enllaça la sigla quan la definició donaria la resposta** (p. ex. a «Què vol dir NFOR?»).
+- **Opcions equilibrades**: la correcta no és sistemàticament la més llarga (és la més llarga en un ~31 % de les preguntes i la més curta en un ~18 %, prop de l'atzar del 25 %).
+- S'inclouen les «trampes» marcades als apunts (p. ex. frontera NFOR/OTS de 2 mesos vs 1 mes de la infografia, el fàrtlek a la taula de resistència específica, les càries com a possible pregunta).
+- Modes: **Circuit**, **Partit ràpid**, **Simulacre d'examen** (20 preguntes, 60 min, −0,33, amb correcció detallada), **Repàs d'errades**.
+
+### Com afegir o editar preguntes
+1. Edita `tools/questions/uN.mjs`. Format: `[unitat, dificultat, pregunta, [[correcta, per què], [opció, per què no] ×3], "frase literal dels apunts", "A" si és aplicada]`.
+2. Executa `node tools/questions/build.mjs` (localitza la frase als apunts, comprova l'equilibri de llargades i genera `js/data/questions.js`).
+3. Puja el número de `CACHE` a `sw.js`.
 
 ## 6. Pantalles
 Onboarding (nom, sobrenom, nacionalitat, costat, foto) · Hub amb pista 3D · Globus de tornejos · Fitxa i cartell del torneig · Selecció de company · Mercat de parelles · Quadre oficial (estil burdeus) · Presentació F2F (FIP Head2Head) · Partit (vista zenital, marcador, pregunta) · Resultat · Celebració amb trofeu · Rànquing FIP / Race / Parelles · Perfil i estadístiques · Simulacre d'examen · Repàs d'errades · Opcions.
@@ -173,7 +183,8 @@ Onboarding (nom, sobrenom, nacionalitat, costat, foto) · Hub amb pista 3D · Gl
 index.html · manifest.webmanifest · sw.js · .nojekyll
 css/style.css
 js/main.js (interfície) · js/engine.js (lògica) · js/court3d.js (pista 3D) · js/globe3d.js (globus)
-js/data/players.js · js/data/calendar.js · js/data/questions_a|b|c.js
+js/data/players.js · js/data/calendar.js · js/data/questions.js · js/data/glossary.js
+assets/apunts (pàgines dels apunts per als retalls) · tools/questions (fonts de les preguntes i script de generació)
 vendor/three.module.min.js (Three.js r170)
 assets/players · assets/trophies · assets/img · assets/audio · assets/fonts · assets/icons
 ```

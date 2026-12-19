@@ -1,15 +1,15 @@
 // Lògica del joc: estat, rànquing, parelles, quadres, simulació, preguntes i puntuació de pàdel.
 import { PLAYERS, PAIRS_2027, HISTORY } from "./data/players.js";
 import { CAL_2027, POINTS, DRAW, UNLOCK, ENTRY_FEE, CAT_MULT } from "./data/calendar.js";
-import { QA } from "./data/questions_a.js";
-import { QB } from "./data/questions_b.js";
-import { QC } from "./data/questions_c.js";
+import { QDATA } from "./data/questions.js";
 
 export const UNITS = {
   U1:"LTAD", U2:"Overreaching · OT · Recovery", U3:"Tschiene i Badillo", U4:"Off season", U5:"Pretemporada",
   U6:"Coadjuvant i força", U7:"Resistència col·lectius", U8:"Cas perxa", U9:"Cas eslàlom",
 };
-export const QUESTIONS = [...QA, ...QB, ...QC].map((q, i) => ({ id: i, u: q[0], d: q[1], q: q[2], o: q[3], e: q[4] }));
+// Cada pregunta: u (unitat), d (dificultat), q, o (opcions, la 0 és la correcta), w (raonament de cada opció), r (retall dels apunts), a (aplicada)
+export const QUESTIONS = QDATA.map((q, i) => ({ id: i, ...q, e: q.w[0] }));
+export const QBANK_VERSION = 2;
 export const CURRENCY = "Víbores";
 const SAVE_KEY = "spt_save_v1";
 export const USER_ID = "__user";
@@ -30,7 +30,7 @@ export function newState(profile) {
   // la resta de jugadors: s'aparellen per rànquing (drive amb revés)
   autoPairRest(pairs);
   S = {
-    v: 1, created: Date.now(),
+    v: 1, qv: QBANK_VERSION, created: Date.now(),
     profile: { name: profile.name, nick: profile.nick || "", country: profile.country, side: profile.side, photo: profile.photo || null, age: profile.age || null },
     season: 2027, calIndex: 0, played: {}, // played[tid] = {userRound, champion,...}
     players, pairs, // pairs AI actuals
@@ -67,6 +67,7 @@ export function load() {
 function migrate() {
   S.settings = Object.assign({ format: "expres", timer: 0, units: Object.keys(UNITS), music: true, vol: 0.35 }, S.settings || {});
   S.stats.byUnit = S.stats.byUnit || {};
+  if (S.qv !== QBANK_VERSION) { S.wrongQ = {}; S.seenQ = {}; S.qv = QBANK_VERSION; }
 }
 export function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { console.warn("No s'ha pogut desar", e); } }
 export function resetSave() { localStorage.removeItem(SAVE_KEY); S = null; }
@@ -484,6 +485,7 @@ export function pickQuestion(lvl, opts = {}) {
     if (recent.includes(q.id)) w *= 0.02;
     const wr = S.wrongQ[q.id] || 0; if (wr) w *= 1 + Math.min(3, wr) * 0.8; // repàs espaiat
     const seen = S.seenQ[q.id] || 0; w *= 1 / (1 + seen * 0.35);
+    if (q.a) w *= 1.35; // casos pràctics de futbol, handbol, bàsquet…
     return w;
   });
   const tot = weights.reduce((a, b) => a + b, 0);
@@ -494,7 +496,7 @@ export function pickQuestion(lvl, opts = {}) {
 }
 export function prepQ(q) {
   const idx = shuffle([0, 1, 2, 3]);
-  return { ...q, opts: idx.map(i => q.o[i]), correct: idx.indexOf(0) };
+  return { ...q, opts: idx.map(i => q.o[i]), whys: idx.map(i => q.w[i]), correct: idx.indexOf(0) };
 }
 export function recordAnswer(q, outcome) {
   // outcome: "c" | "w" | "b"
