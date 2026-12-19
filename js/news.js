@@ -18,7 +18,8 @@ const RN_ES = { Q: "la previa", R64: "primera ronda", R32: "dieciseisavos", R16:
 const RN_CA = { Q: "la prèvia", R64: "primera ronda", R32: "setzens", R16: "vuitens", QF: "quarts", SF: "semifinals", F: "la final", W: "la final" };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const P = (id) => E.player(id);
-const sur = (id) => { const p = P(id); return p ? (p.isUser ? p.name.split(" ").slice(-1)[0] : p.name.split(" ").slice(-1)[0]) : "?"; };
+const PARTICLES = ["Di", "De", "Del", "Da", "Dal", "Van", "Von", "La", "Le", "Dos", "Das"];
+const sur = (id) => { const p = P(id); if (!p) return "?"; const w = p.name.trim().split(/\s+/); return w.length >= 3 && PARTICLES.includes(w[w.length - 2]) ? w.slice(-2).join(" ") : w[w.length - 1]; };
 const full = (id) => P(id)?.name || "?";
 const pair = (p) => `${sur(p.d)} y ${sur(p.r)}`;
 const pairCa = (p) => `${sur(p.d)} i ${sur(p.r)}`;
@@ -41,9 +42,13 @@ function add(n) {
 export function flush() {
   const S = E.S; if (!S) return 0;
   let n = 0;
-  if (!S.newsSeeded) { S.newsSeeded = true; n += seed(); }
-  const evs = S.events || []; S.events = [];
+  let seeded = false;
+  if (!S.newsSeeded) { S.newsSeeded = true; n += seed(); seeded = true; }
+  const evs0 = S.events || []; S.events = [];
+  // els resultats (campions) es processen al final perquè quedin a dalt de tot
+  const evs = evs0.filter(e => e.type !== "result").concat(evs0.filter(e => e.type === "result"));
   for (const ev of evs) { try { n += handle(ev) || 0; } catch (e) { console.warn("news", e); } }
+  if (seeded) { const i = S.news.findIndex(x => x.real); if (i > 0) S.news.unshift(S.news.splice(i, 1)[0]); } // l'últim campió real, a dalt de tot
   // fites de rànquing de l'usuari
   const r = E.userPoints() ? E.playerRank(E.USER_ID) : null;
   S.lastMilestone = S.lastMilestone || 999;
@@ -64,6 +69,14 @@ function seed() {
   const S = E.S; let n = 0;
   const has = (p) => E.player(p.d) && E.player(p.r);
   const items = [];
+  // Últim torneig real abans de la temporada: Finals 2026 (Barcelona). Només fets verificats.
+  if (E.player("lebron") && E.player("augsburger")) items.push({ outlet: "bandeja", kind: "champion", hype: "¡CAMPEONES DE LAS FINALS! 🏆🔥", real: true,
+    title: "Lebrón y Augsburger tumban a los Golden Boys y se coronan en Barcelona", sub: "Final ganada 7-5, 6-7, 7-6 ante Tapia y Coello en casi tres horas.",
+    body: ["Juan Lebrón y Leo Augsburger cerraron la temporada 2026 como campeones de las Finals de Barcelona, el torneo de maestros que reúne a las ocho mejores parejas del año.",
+      "En la final del Palau Sant Jordi derrotaron a Agustín Tapia y Arturo Coello, la pareja número 1 del mundo, por 7-5, 6-7 y 7-6, en un partido que se fue casi a las tres horas.",
+      "Un título que los coloca como gran amenaza para los Golden Boys de cara a la temporada " + S.season + ".",
+      "Resultado real de las Premier Padel Finals 2026 (13 de diciembre de 2026). A partir de aquí, las noticias del circuito Star Point se generan con lo que pase en el juego."],
+    ids: ["lebron", "augsburger"], tag: "CRÓNICA", bg: "finals_court" });
   const gb = PAIRS_2027.find(p => p.d === "coello");
   if (gb && has(gb)) items.push({ outlet: "bandeja", kind: "preview", hype: "LOS GOLDEN BOYS NO PERDONAN 👑", title: `Coello y Tapia arrancan ${S.season} como los grandes favoritos`, sub: `Número 1 del ranking y con un objetivo claro: seguir dominando el circuito Star Point.`,
     body: [`Arturo Coello y Agustín Tapia empiezan la temporada ${S.season} en lo más alto del ranking FIP.`, `Todas las parejas del circuito tienen el mismo objetivo: encontrar la manera de tumbarlos. Quien lo consiga, abrirá todas las portadas.`], ids: ["coello", "tapia"], tag: "PREVIA" });
@@ -96,7 +109,12 @@ function seed() {
 function handle(ev) {
   const S = E.S;
   switch (ev.type) {
-    case "result": return resultNews(ev);
+    case "result": {
+      const r = resultNews(ev);
+      const i = S.news.findIndex(x => x.kind === "champion" && x.tid === ev.tid);
+      if (i > 0) S.news.unshift(S.news.splice(i, 1)[0]); // el campió, primer
+      return r;
+    }
     case "match": return 0;
     case "rumor": {
       const a = ev.pair, top = ev.top || isTopPlayer(a.d) || isTopPlayer(a.r);
@@ -164,6 +182,36 @@ function handle(ev) {
 }
 function topIds(n) { const l = E.rankingList().filter(x => x.id !== E.USER_ID).slice(0, n); return l.map(x => x.id); }
 
+// Crònica del camí d'una parella fins al títol, en castellà (to segons el rànquing)
+const RN_TO = { Q: "en la previa", R64: "en primera ronda", R32: "en dieciseisavos", R16: "en octavos", QF: "en cuartos", SF: "en semifinales", F: "en la final" };
+const sets = (sc) => (sc || "").split(" ").filter(x => /^\d+-\d+$/.test(x));
+const tough = (sc) => sets(sc).length >= 3;
+const rkTxt = (r) => r && r < 99 ? ` (n.º ${r})` : "";
+function pathParagraphs(ev, champ) {
+  const path = (ev.path || []).filter(x => x.score && x.score !== "Exempt" && x.score !== "W.O.");
+  if (!path.length) return [];
+  const lines = path.map(x => `${RN_TO[x.round] || x.round} superaron a ${pair(x.opp)}${rkTxt(x.oppRank)} por ${x.score}`);
+  const lostSets = path.filter(x => tough(x.score)).length;
+  const bye = (ev.path || []).some(x => x.score === "Exempt") || (ev.champRank && ev.champRank <= 16 && path[0] && path[0].round !== "R64" && path[0].round !== "Q");
+  const out = [];
+  out.push(`El camino hacia el título: ${bye ? "tras estrenarse directamente en el cuadro, " : ""}${lines.slice(0, -1).join("; ")}${lines.length > 1 ? "; y " : ""}${lines.at(-1).replace(/^en la final superaron/, "en la final derrotaron")}.`);
+  const best = path.filter(x => x.round !== "F").sort((a, b) => a.oppRank - b.oppRank)[0];
+  if (lostSets === 0) out.push(`Un torneo sin ceder un solo set: ${path.length} partido${path.length > 1 ? "s" : ""} y ${path.length} victoria${path.length > 1 ? "s" : ""} en dos mangas. Pleno absoluto.`);
+  else if (lostSets >= 3) out.push(`No fue un camino de rosas: ${lostSets} de sus ${path.length} partidos se fueron al tercer set. Sufrieron, pero supieron competir en los momentos clave.`);
+  else out.push(`Solo ${lostSets === 1 ? "un partido se les complicó" : "dos partidos se les complicaron"} hasta el tercer set${best ? `; la gran prueba fue ${RN_TO[best.round]} ante ${pair(best.opp)}${rkTxt(best.oppRank)}` : ""}.`);
+  return out;
+}
+function rankTone(ev) {
+  const r = ev.champRank || 99, nk = nickOf(ev.champ), who = nk ? `los ${nk}` : pair(ev.champ);
+  if (ev.fromQ) return { hype: "¡CUENTO DE HADAS! 🧚‍♂️✨", lead: `Venían de la previa y se van con el trofeo. ${cap(who)} firman una de las semanas más increíbles que se recuerdan en ${ev.city}.`, title: `¡De la previa al título! ${pair(ev.champ)} conquistan ${ev.name}` };
+  if (r === 1) return { hype: pick(["LOS GOLDEN BOYS NO PERDONAN 👑", "¡INTRATABLES! 👑🔥", "MODO LEYENDA 🐐"]).replace("LOS GOLDEN BOYS", nk ? `LOS ${nk.toUpperCase()}` : "LOS NÚMERO 1"), lead: `La pareja número 1 del ranking cumple con el guion y suma otro título en ${ev.city}. Siguen siendo la referencia del circuito.`, title: `${cap(who)} siguen mandando: campeones en ${ev.city}` };
+  if (r <= 3) return { hype: pick(HYPE_WIN), lead: `${cap(who)}, número ${r} del ranking de parejas, confirman su candidatura al trono con un título de prestigio en ${ev.city}.`, title: `${cap(who)} reinan en ${ev.city}` };
+  if (r <= 8) return { hype: pick(["¡GOLPE SOBRE LA MESA! 👊🔥", "¡AVISO A LOS GRANDES! ⚠️"]), lead: `Sin ser los grandes favoritos (n.º ${r} del ranking), ${who} dan un golpe sobre la mesa y se llevan ${ev.name}.`, title: `${cap(who)} dan el golpe en ${ev.city}` };
+  if (r <= 16) return { hype: pick(["¡SORPRESA MAYÚSCULA! 🤯", "¡CAMPANADA! 🔔"]), lead: `Nadie los tenía en las quinielas. ${cap(who)}, pareja número ${r}, sorprenden a todo el circuito y levantan el trofeo en ${ev.city}.`, title: `¡Sorpresa en ${ev.city}! ${pair(ev.champ)}, campeones` };
+  return { hype: "¡HISTÓRICO! 🏆✨", lead: `Desde el puesto ${r} del ranking de parejas hasta lo más alto. ${cap(who)} firman la gran sorpresa de la temporada en ${ev.city}.`, title: `¡Histórico! ${pair(ev.champ)} ganan ${ev.name}` };
+}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
 function resultNews(ev) {
   let n = 0;
   const ch = ev.champ, ru = ev.runner, userChamp = isUserPair(ch), userRunner = isUserPair(ru);
@@ -171,21 +219,21 @@ function resultNews(ev) {
   if (userChamp) {
     add({ outlet: "bandeja", kind: "champion", hype: pick(HYPE_WIN), title: `${full(E.USER_ID)} y ${full(ch.d === E.USER_ID ? ch.r : ch.d)} conquistan ${ev.name}`,
       sub: `Final ganada ${sc} ante ${ru ? pair(ru) : "sus rivales"}. ¡Título para la sensación del circuito!`,
-      body: [`¡Lo han vuelto a hacer! ${full(E.USER_ID)} levanta el trofeo de ${ev.name} en ${ev.city} tras ganar la final por ${sc}.`, `Una semana perfecta en la que el campeón resolvió los puntos decisivos con una precisión impresionante.`, `Con este título suma puntos clave en la Race y se consolida entre los nombres a seguir del circuito.`],
+      body: [`¡Lo han vuelto a hacer! ${full(E.USER_ID)} levanta el trofeo de ${ev.name} en ${ev.city} tras ganar la final por ${sc}.`, ...pathParagraphs(ev, ch), `Una semana perfecta en la que el campeón resolvió los puntos decisivos con una precisión impresionante.`, `Con este título suma puntos clave en la Race y se consolida entre los nombres a seguir del circuito.`],
       ids: [ch.d, ch.r], tag: "CAMPEONES", tid: ev.tid });
     add({ outlet: "puntdor", kind: "champion", title: `Campions a ${ev.city}! ${pairCa(ch)} s'emporten el ${ev.cat === "Finals" ? "títol de les Finals" : ev.name}`, sub: `Final guanyada ${sc}.`,
       body: [`Un títol que fa història: ${full(E.USER_ID)} guanya ${ev.name}.`, `A la final van superar ${ru ? pairCa(ru) : "els rivals"} per ${sc}.`], ids: [ch.d, ch.r], tag: "CAMPIONS", tid: ev.tid });
     return 2;
   }
-  const top = ev.champTop; const nk = nickOf(ch);
-  const hype = top === 1 ? pick(["LOS GOLDEN BOYS NO PERDONAN 👑", "¡INTRATABLES! 👑🔥", "MODO LEYENDA 🐐"]) : top >= 2 && top <= 3 ? pick(HYPE_WIN) : top === 0 ? pick(["¡SORPRESA MAYÚSCULA! 🤯", "¡CAMPANADA! 🔔"]) : null;
-  add({ outlet: hype ? pick(["bandeja", "volea"]) : pick(["smash", "vibora"]), kind: "champion", hype: ev.cat === "Major" || ev.cat === "Finals" ? hype || "¡CAMPEONES! 🏆" : hype,
-    title: nk ? `Los ${nk} reinan en ${ev.city}` : `${pair(ch)}, campeones de ${ev.name}`,
-    sub: ru ? `Vencen en la final a ${pair(ru)} por ${sc}.` : `Título en ${ev.city}.`,
-    body: [`${full(ch.d)} y ${full(ch.r)} se proclaman campeones de ${ev.name} (${ev.city}) tras imponerse en la final${ru ? ` a ${full(ru.d)} y ${full(ru.r)}` : ""} por ${sc}.`,
-      top === 1 ? `Siguen mandando en el circuito y amplían su ventaja en lo más alto del ranking.` : top === 0 ? `Un título inesperado que nadie veía venir al inicio de la semana.` : `Un título de prestigio que les da aire en la Race hacia las Finals.`,
-      ru ? `${userRunner ? `${full(E.USER_ID)} se queda a las puertas, pero firma la mejor semana de su carrera.` : `Los subcampeones se llevan igualmente un buen botín de puntos.`}` : ""].filter(Boolean),
-    ids: [ch.d, ch.r], tag: "CAMPEONES", tid: ev.tid });
+  const tone = rankTone(ev);
+  const big = ev.cat === "Major" || ev.cat === "Finals" || (ev.champRank || 99) <= 3 || (ev.champRank || 99) > 8 || ev.fromQ;
+  const ruTxt = ru ? `${full(ru.d)} y ${full(ru.r)}${rkTxt(ev.runnerRank)}` : "sus rivales";
+  add({ outlet: big ? pick(["bandeja", "volea"]) : pick(["smash", "vibora"]), kind: "champion", hype: big ? tone.hype : null,
+    title: tone.title, sub: ru ? `Ganan la final a ${pair(ru)} por ${sc}${tough(sc) ? " en un partido a tres sets" : ""}.` : `Título en ${ev.city}.`,
+    body: [tone.lead, ...pathParagraphs(ev, ch),
+      ru ? `En la final, ${full(ch.d)} y ${full(ch.r)} se impusieron a ${ruTxt} por ${sc}. ${tough(sc) ? "Un final de infarto que se decidió en el tercer set." : sets(sc).every(x => +x.split("-")[0] >= 6 && +x.split("-")[1] <= 3) ? "Un dominio absoluto en el partido decisivo." : "Una final seria y bien gestionada."}` : "",
+      userRunner ? `${full(E.USER_ID)} se queda a las puertas, pero firma la mejor semana de su carrera.` : ru ? `Los subcampeones suman igualmente un buen botín de puntos para el ranking y la Race.` : ""].filter(Boolean),
+    ids: [ch.d, ch.r], tag: "CRÓNICA", tid: ev.tid });
   n++;
   if (userRunner) {
     add({ outlet: "puntdor", kind: "runnerup", title: `${full(E.USER_ID)}, subcampió a ${ev.city}`, sub: `La final se li escapa davant ${pairCa(ch)} (${sc}).`,

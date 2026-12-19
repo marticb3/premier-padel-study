@@ -394,7 +394,9 @@ export function simulateTournament(t) {
 // Punts per a la IA (rànquing «rodant» aproximat: decaïment 1/22 + punts guanyats)
 export function awardAI(t, dr) {
   const P = POINTS[t.cat];
-  const topBefore = S.pairs.slice().sort((a, b) => pairPoints(b) - pairPoints(a)).slice(0, 3).map(p => pairKey(p.d, p.r));
+  const rankBefore = S.pairs.slice().sort((a, b) => pairPoints(b) - pairPoints(a)).map(p => pairKey(p.d, p.r));
+  const topBefore = rankBefore.slice(0, 3);
+  const rkB = (e) => e ? rankBefore.indexOf(pairKey(e.d, e.r)) + 1 || 99 : 99;
   const earned = {};
   const give = (e, key) => { if (!e) return; for (const id of [e.d, e.r]) if (id !== USER_ID) earned[id] = Math.max(earned[id] || 0, P[key] || 0); };
   for (const m of dr.previa) if (m.res && m.res.l) give(m.res.l, "Q");
@@ -415,7 +417,16 @@ export function awardAI(t, dr) {
   // esdeveniment per a les notícies: campió, finalista, marcador i sorpreses dels favorits
   const upsets = [];
   dr.rounds.forEach((round, ri) => { const key = dr.roundKeys[ri]; for (const m of round) { if (!m.res?.l || !m.res.w) continue; const k = pairKey(m.res.l.d, m.res.l.r); const rank = topBefore.indexOf(k); if (rank >= 0 && ["R64", "R32", "R16", "QF"].includes(key)) upsets.push({ pair: { d: m.res.l.d, r: m.res.l.r }, by: { d: m.res.w.d, r: m.res.w.r }, round: key, score: m.res.score, rank: rank + 1 }); } });
-  if (champ) pushEvent({ type: "result", tid: t.id, name: t.name, city: t.city, cat: t.cat, champ: { d: champ.d, r: champ.r }, runner: fin.res.l ? { d: fin.res.l.d, r: fin.res.l.r } : null, score: fin.res.score, champTop: topBefore.indexOf(pairKey(champ.d, champ.r)) + 1, upsets, userIn: !!dr.field.concat(dr.qualified || []).find(e => e && e.user) });
+  // camí del campió (i del finalista) ronda per ronda: rival, rànquing del rival i marcador
+  const pathOf = (e) => {
+    if (!e) return [];
+    const k = pairKey(e.d, e.r), out = [];
+    const scan = (m, round) => { if (m.res?.w && m.res.l && pairKey(m.res.w.d, m.res.w.r) === k) out.push({ round, opp: { d: m.res.l.d, r: m.res.l.r }, oppRank: rkB(m.res.l), score: m.res.score }); };
+    for (const m of dr.previa || []) scan(m, "Q");
+    dr.rounds.forEach((round, ri) => { for (const m of round) scan(m, dr.roundKeys[ri]); });
+    return out;
+  };
+  if (champ) pushEvent({ type: "result", path: pathOf(champ), runnerPath: fin.res.l ? pathOf(fin.res.l) : [], champRank: rkB(champ), runnerRank: rkB(fin.res.l), fromQ: (dr.previa || []).some(m => m.res?.w && pairKey(m.res.w.d, m.res.w.r) === pairKey(champ.d, champ.r)), tid: t.id, name: t.name, city: t.city, cat: t.cat, champ: { d: champ.d, r: champ.r }, runner: fin.res.l ? { d: fin.res.l.d, r: fin.res.l.r } : null, score: fin.res.score, champTop: topBefore.indexOf(pairKey(champ.d, champ.r)) + 1, upsets, userIn: !!dr.field.concat(dr.qualified || []).find(e => e && e.user) });
   S.played[t.id + S.season] = S.played[t.id + S.season] || { champion: champ ? { d: champ.d, r: champ.r } : null, sim: true };
   if (champ && !S.played[t.id + S.season].champion) S.played[t.id + S.season].champion = { d: champ.d, r: champ.r };
   return champ;

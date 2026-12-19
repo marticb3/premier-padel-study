@@ -141,6 +141,8 @@ Quan fitxes un jugador, el seu company queda sol i es reorganitza en cascada:
 
 ### 3.10 Notícies del circuit (📰 al menú lateral, al costat de Tornejos i Rànquing)
 - Pestanya **Notícies**: premsa del circuit Star Point generada pel que passa al joc. Mitjans **ficticis** inspirats en l'estil de la premsa esportiva: *Diario Bandeja* (sensacionalista), *Smash*, *Mundo Víbora* (seriosos), *El Punt d'Or* (local, en català, segueix l'usuari), *La Volea* (argentí) i *Star Point TV* (oficial). No s'usen noms de diaris reals perquè les notícies sobre jugadors reals són inventades i el repositori és públic.
+- En començar: notícies de pretemporada (parelles 2027 oficials, esperades i projectades, prèvia dels Golden Boys) i, a dalt de tot, la crònica **real** de l'últim torneig: Finals 2026 de Barcelona, Lebrón–Augsburger guanyen Tapia–Coello 7-5 6-7 7-6 (marcada com a «Resultat real»). També un missatge de benvinguda del company.
+- **Crònica de cada torneig**: el camí dels campions ronda per ronda (rival, el seu rànquing i el marcador), sets cedits, el rival més dur i la final. El to i el titular depenen del rànquing dels campions: n.º 1 («segueixen manant»), 2–3 (confirmen candidatura), 4–8 («cop sobre la taula»), 9–16 (sorpresa), més enllà (històric) o vinguts de la prèvia («conte de fades»). A la pantalla inicial surt la notícia més recent («Última hora»).
 - Tipus: campions i subcampions de cada torneig (amb el resultat de la final), sorpreses (cau una de les 6 primeres parelles abans de semis), cròniques dels partits de l'usuari (resultat, % d'encert, Star Points), rumors de noves parelles, oficialitzacions i desmentits, fitxatges i robatoris de company, inici de temporada i fites de l'usuari al rànquing (top 100/50/25/10/5/1).
 - Les parelles del top 8 i els Golden Boys tenen titular amb **hype** (p. ex. «BOMBAZO EN EL PÁDEL MUNDIAL 💣🚨», «¡TERREMOTO EN EL CIRCUITO! 🌋», «LOS GOLDEN BOYS NO PERDONAN 👑»).
 - Imatges: retalls dels jugadors del zip de l'usuari damunt les fotos d'arena; la foto/avatar de l'usuari quan surt ell. No es descarreguen fotos de jugadors d'internet.
@@ -188,6 +190,9 @@ Per actualitzar-lo: `js/data/calendar.js`.
 
 ## 6. Pantalles
 Onboarding (nom, sobrenom, nacionalitat, costat, foto) · Hub amb pista 3D · Globus de tornejos · Fitxa i cartell del torneig · Selecció de company · Mercat de parelles · Quadre oficial (estil burdeus) · Presentació F2F (FIP Head2Head) · Partit (vista zenital, marcador, pregunta) · Resultat · Celebració amb trofeu · Rànquing FIP / Race / Parelles · Perfil i estadístiques · Simulacre d'examen · Repàs d'errades · Opcions.
+
+## 6.1 Actualitzacions de l'app
+El service worker carrega el codi (HTML/JS/CSS) primer de la xarxa i només fa servir la còpia desada si no hi ha connexió; imatges i fonts surten de la còpia. Quan es publica una versió nova, l'app es recarrega sola un cop.
 
 ## 7. Àudio
 `assets/audio/anthem.mp3` **només sona en dues pantalles**: a la pantalla inicial de l'usuari (hub, volum configurat ×1,1) i a la presentació dels jugadors abans de cada partit (F2F, tema principal ×2,6, comença al segon 6). A la resta de pantalles (partit, quadre, globus, rànquing, notícies, celebració…) l'himne s'apaga amb fos. Els navegadors mòbils només deixen sonar àudio després del primer toc.

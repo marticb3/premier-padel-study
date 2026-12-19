@@ -136,7 +136,15 @@ if (saved) { goHub(); } else onboarding();
 document.addEventListener("pointerdown", () => { if (E.S && !$("#hubPanel").classList.contains("hidden")) music("hub"); }, { once: true });
 $$("#sidenav .navbtn").forEach(b => b.onclick = () => go(b.dataset.go));
 $("#profileChip").onclick = () => profileScreen();
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  // Quan hi ha una versió nova, el service worker nou pren el control i la pàgina es recarrega sola un cop.
+  const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
 
 function go(where) {
   ({ globe: globeScreen, ranking: rankingScreen, news: () => newsScreen(),  partners: () => partnerScreen("manage"), quick: quickScreen, exam: examSetup, review: reviewScreen, settings: settingsScreen })[where]?.();
@@ -201,7 +209,10 @@ function goHub() {
   const alertCard = steal ? `<button class="card alert-card" id="hubAlert"><span class="al-ico">🚨</span><span><b>${esc(E.player(steal.from).name)}</b> té una oferta de ${esc(E.player(steal.suitor).name)} i s'ho està pensant. Parla amb ell!</span></button>`
     : offers.length ? `<button class="card alert-card blue" id="hubAlert"><span class="al-ico">💬</span><span><b>${esc(E.player(offers[0].from).name)}</b>${offers.length > 1 ? ` i ${offers.length - 1} més` : ""} et proposa${offers.length > 1 ? "n" : ""} jugar junts.</span></button>`
     : !S.partner ? `<button class="card alert-card" id="hubAlert"><span class="al-ico">⚠️</span><span>Ara mateix no tens company. Tria'n un abans del proper torneig.</span></button>` : "";
-  hp.innerHTML = alertCard + `
+  News.flush();
+  const lastNews = (S.news || [])[0];
+  const newsCard = lastNews ? `<button class="card news-tick" id="hubNews"><span class="nt-k">📰 ÚLTIMA HORA · ${esc((News.OUTLETS[lastNews.outlet] || News.OUTLETS.tv).short)}</span><b>${esc(lastNews.title)}</b></button>` : "";
+  hp.innerHTML = alertCard + newsCard + `
     <div class="card next-card">
       <div class="poster-mini"><canvas width="300" height="400" id="miniPoster" style="width:100%;height:100%"></canvas></div>
       <div style="flex:1;min-width:0">
@@ -229,6 +240,7 @@ function goHub() {
   $("#hubPlay").onclick = () => cur ? resumeTournament() : tournamentDetail(next);
   $("#hubCal").onclick = () => globeScreen();
   $("#hubPartner").onclick = () => partnerScreen("manage");
+  const hn = $("#hubNews"); if (hn) hn.onclick = () => articleScreen(lastNews);
   const al = $("#hubAlert"); if (al) al.onclick = () => steal ? chatScreen(steal.id) : offers.length ? chatScreen(offers[0].id) : partnerScreen("manage");
   drawPoster($("#miniPoster"), next, { mini: true });
 }
@@ -989,7 +1001,7 @@ function articleScreen(nw) {
   const n = show(el(`<div class="overlay news-bg"><div class="ov-head"><button class="back" id="aBack">←</button><h2 style="font-size:24px;color:${o.color};text-shadow:0 1px 0 #fff">${esc(o.name)}</h2></div>
     <div class="ov-body"><article class="article">${heroHTML(nw, true)}
       ${nw.hype ? `<div class="nc-hype big">${esc(nw.hype)}</div>` : ""}<h1>${esc(nw.title)}</h1><p class="a-sub">${esc(nw.sub || "")}</p>
-      <div class="a-meta">Redacció ${esc(o.name)} · Temporada ${nw.season} · <i>Notícia del joc</i></div>
+      <div class="a-meta">Redacció ${esc(o.name)} · Temporada ${nw.season} · <i>${nw.real ? "Resultat real" : "Notícia del joc"}</i></div>
       ${(nw.body || []).map(p => `<p>${esc(p)}</p>`).join("")}
     </article></div></div>`));
   $("#aBack", n).onclick = () => newsScreen("news");
